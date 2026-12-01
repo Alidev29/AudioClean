@@ -13,3 +13,14 @@ def ffmpeg_tools():
     if not (ffmpeg and ffprobe):
         pytest.skip("ffmpeg/ffprobe not on PATH")
     return Tools(Path(ffmpeg), Path(ffprobe), Path("deep-filter-missing"))
+
+
+@pytest.fixture
+def fake_tools(ffmpeg_tools, monkeypatch):
+    """Real ffmpeg/ffprobe plus the fake deep-filter (Linux/macOS only: it is a script)."""
+    import sys
+
+    if sys.platform == "win32":
+        pytest.skip("the fake deep-filter is a script; Windows CI tests the real tool")
+    monkeypatch.delenv("FAKE_DF_FAIL", raising=False)
+    return Tools(ffmpeg_tools.ffmpeg, ffmpeg_tools.ffprobe, Path(__file__).parent / "fake_deep_filter.py")

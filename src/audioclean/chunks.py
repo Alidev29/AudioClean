@@ -1,0 +1,63 @@
+"""Cut long files into overlapping parts and join the cleaned parts back.
+
+deep-filter loads a whole file into memory, so a 1-hour file in one go could need
+several GB. Parts of CHUNK_SECONDS keep memory small; each part starts OVERLAP_SECONDS
+early, and the join crossfades over that overlap, so the result has the original length
+and no audible seam.
+"""
+
+import math
+from dataclasses import dataclass
+from pathlib import Path
+
+from audioclean.levels import CHUNK_SECONDS, OVERLAP_SECONDS
+from audioclean.probe import MediaInfo
+from audioclean.tools import Tools
+
+
+
+@dataclass(frozen=True)
+class Chunk:
+    start: float
+    length: float
+
+
+def plan_chunks(duration: float, size: float = CHUNK_SECONDS, overlap: float = OVERLAP_SECONDS) -> list[Chunk]:
+    n = max(1, math.ceil(duration / size - 1e-9))
+    min_tail = size / 10  # a last part shorter than this (60 s for 10-minute parts) joins the one before
+    if n > 1 and duration - (n - 1) * size < min_tail:
+        n -= 1
+    chunks = []
+    for i in range(n):
+        start = i * size - (overlap if i else 0)
+        end = duration if i == n - 1 else (i + 1) * size
+        chunks.append(Chunk(start, end - start))
+    return chunks
+
+
+def _num(x: float) -> str:
+    return f"{x:.6f}".rstrip("0").rstrip(".")
+
+
+def extract_command(tools: Tools, src: Path, info: MediaInfo, chunk: Chunk, out_wav: Path) -> list:
+    """One part of the first audio track as 48 kHz 32-bit float WAV (what deep-filter works at)."""
+    return [
+        tools.ffmpeg, "-v", "error", "-nostdin", "-y",
+        "-ss", _num(chunk.start), "-t", _num(chunk.length), "-i", src,
+        "-map", f"0:a:{info.audio_stream}", "-vn", "-ar", "48000", "-c:a", "pcm_f32le", out_wav,
+    ]
+
+
+def join_command(tools: Tools, parts: list[Path], overlap: float, out_wav: Path) -> list:
+    cmd: list = [tools.ffmpeg, "-v", "error", "-nostdin", "-y"]
+    for part in parts:
+        cmd += ["-i", part]
+    if len(parts) > 1:
+        # [0][1]acrossfade[j1]; [j1][2]acrossfade[j2]; ... tri curves keep the level steady
+        steps, last = [], "[0:a]"
+        for i in range(1, len(parts)):
+            label = f"[j{i}]"
+            steps.append(f"{last}[{i}:a]acrossfade=d={_num(overlap)}:c1=tri:c2=tri{label}")
+            last = label
+        cmd += ["-filter_complex", ";".join(steps), "-map", last]
+    return cmd + ["-c:a", "pcm_f32le", out_wav]
