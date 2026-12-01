@@ -180,3 +180,27 @@ A video with no audio track → a toast saying so, no output.
 
 - Push access to `Alidev29/AudioClean` for this session (currently refused).
 - Level numbers tuned on the owner's real clips.
+
+## Revision 1 — two-band levels (2026-12-01, approved by the owner after listening tests)
+
+**Why:** on a quiet, rainy recording the owner heard a whistle on every "س" from the 18 dB
+level up, and "عادي" (full removal) sounded robotic. Listening to band-split mixes made from
+the comparison files, the whistle disappeared when the high band (where "س" lives) was cleaned
+gently and the low band (rain, wind, hum, most of the voice) strongly.
+
+**How:** deep-filter runs once per part at full strength (`-a 100`, plus `--pf` for strong).
+deep-filter's own attenuation limit is a plain mix — `out = (1-g)·full + g·noisy`
+(`libDF/src/tract.rs:611`) — so lighter versions are computed, not re-run. With
+`r = noisy − full` (the removed noise) and a 4 kHz crossover:
+
+    out = full + g_low·lowpass(r) + g_high·highpass(r),   g = 10^(−dB/20)
+
+The voice in `full` passes untouched; only the added-back noise is filtered.
+
+| Level | deep-filter | low band (< 4 kHz) | high band (> 4 kHz) | owner's mix |
+|---|---|---|---|---|
+| عادي (default) | `-a 100` | full removal | 18 dB | mix ج (best: no whistle, no noise) |
+| خفيف | `-a 100` | 30 dB | 6 dB | mix ب (most natural) |
+| قوي — ريح وزحمة | `-a 100 --pf` | full removal (post-filtered) | 18 dB of what the post-filtered pass removed | not heard yet |
+
+Output names carry the level (`<name>_clean_<level>.<ext>`). The temporary "مقارنة" item is removed.
