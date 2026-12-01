@@ -1,0 +1,135 @@
+name: windows
+
+# Every push: build the zip on Windows and do exactly what the user does with it.
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  portable:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      PYTHONIOENCODING: utf-8  # the CI console can't print Arabic file names otherwise
+      PYTHONUTF8: "1"  # tests read ffmpeg output (with Arabic file names) as UTF-8
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Build the zip
+        run: |
+          python -m pip install -e ".[test]"
+          python scripts/build_portable.py --out dist
+          Get-ChildItem dist -Filter *.zip | ForEach-Object { "{0}  {1:N0} MiB" -f $_.Name, ($_.Length / 1MB) }
+
+      - name: The bundled ffmpeg has every encoder we use
+        shell: pwsh
+        run: |
+          $enc = & dist\AudioClean\tools\ffmpeg.exe -hide_banner -encoders
+          foreach ($e in 'aac','libmp3lame','libvorbis','libopus','flac','pcm_s24le') {
+            if (-not ($enc | Select-String -SimpleMatch " $e ")) { throw "encoder $e missing" }
+          }
+          & dist\AudioClean\tools\deep-filter.exe --version
+          if ($LASTEXITCODE -ne 0) { throw "deep-filter.exe does not start" }
+
+      - name: Tests with the bundled Windows tools (incl. real deep-filter and the registry)
+        shell: pwsh
+        env:
+          AUDIOCLEAN_REGISTRY_TEST: "1"
+        run: |
+          $env:PATH = "$((Resolve-Path dist\AudioClean\tools).Path);$env:PATH"
+          $env:AUDIOCLEAN_DEEP_FILTER = (Resolve-Path dist\AudioClean\tools\deep-filter.exe).Path
+          python -m pytest -q -o addopts="" -rs
+
+      - name: Do what the user does (unzip into a folder with Arabic and spaces, double-click)
+        shell: pwsh
+        env:
+          AUDIOCLEAN_NO_PAUSE: "1"  # AudioClean.cmd would otherwise wait for a key at the end
+        run: |
+          $dl = New-Item -ItemType Directory -Force "dl\تنزيلات مؤقتة"
+          Expand-Archive dist\AudioClean-portable.zip -DestinationPath "$dl\AudioClean"
+          Start-Process cmd.exe -ArgumentList '/c',"`"$dl\AudioClean\AudioClean.cmd`"" -Wait
+          $installed = Join-Path $env:LOCALAPPDATA 'Programs\AudioClean'
+          $log = Join-Path $env:LOCALAPPDATA 'AudioClean\log.txt'
+          if (-not (Test-Path "$installed\tools\deep-filter.exe")) { Get-Content $log -Encoding utf8; throw "not installed" }
+          $key = 'HKCU:\Software\Classes\SystemFileAssociations\.mp4\shell\AudioClean\shell\1normal\command'
+          $cmd = (Get-ItemProperty $key).'(default)'
+          Write-Host "menu command: $cmd"
+          if ($cmd -notlike "*$installed\python\pythonw.exe*--level normal*") { throw "menu points to the wrong place" }
+
+      - name: Clean a video with the installed copy (as the menu would)
+        shell: pwsh
+        run: |
+          $installed = Join-Path $env:LOCALAPPDATA 'Programs\AudioClean'
+          $ff = "$installed\tools\ffmpeg.exe"; $fp = "$installed\tools\ffprobe.exe"
+          $pyw = "$installed\python\pythonw.exe"; $run = "$installed\app\run.py"
+          $log = Join-Path $env:LOCALAPPDATA 'AudioClean\log.txt'
+          $dir = New-Item -ItemType Directory -Force "smoke\ملفات صوت"
+          $src = Join-Path $dir.FullName 'مقابلة 1.mp4'
+          & $ff -v error -f lavfi -i "testsrc=d=10:s=320x240:r=25" -f lavfi -i "anoisesrc=c=pink:a=0.05:d=10" `
+            -f lavfi -i "sine=1000:d=10" -filter_complex "[2]volume=0.2[t];[1][t]amix=2:normalize=0[a]" `
+            -map 0:v -map "[a]" -c:v mpeg4 -c:a aac -shortest $src
+          # leftovers of another Python must not break ours (python311._pth isolates it)
+          $env:PYTHONHOME = 'C:\no-such-python'; $env:PYTHONPATH = 'C:\no-such-path'
+          $t = Measure-Command { $p = Start-Process $pyw -ArgumentList "`"$run`"",'--level','normal',"`"$src`"" -Wait -PassThru }
+          Remove-Item Env:PYTHONHOME, Env:PYTHONPATH
+          Get-Content $log -Encoding utf8 | Select-Object -Last 8
+          Write-Host "exit=$($p.ExitCode) seconds=$([math]::Round($t.TotalSeconds,1))"
+          if ($p.ExitCode -ne 0) { throw "cleaning failed" }
+          if (Select-String -Path $log -Pattern 'toast failed' -Quiet) { throw "toasts broken" }
+          $out = Join-Path $dir.FullName 'مقابلة 1_clean.mp4'
+          if (-not (Test-Path $out)) { throw "no output" }
+          $h1 = & $ff -v error -i $src -map 0:v -c copy -f streamhash -
+          $h2 = & $ff -v error -i $out -map 0:v -c copy -f streamhash -
+          if ("$h1" -ne "$h2") { throw "the picture changed" }
+          $d1 = [double](& $fp -v error -show_entries format=duration -of csv=p=0 $src)
+          $d2 = [double](& $fp -v error -show_entries format=duration -of csv=p=0 $out)
+          Write-Host "duration in=$d1 out=$d2"
+          if ([math]::Abs($d1 - $d2) -gt 0.05) { throw "duration changed" }
+
+      - name: Speed and memory on a 20-minute recording (two parts)
+        shell: pwsh
+        run: |
+          $installed = Join-Path $env:LOCALAPPDATA 'Programs\AudioClean'
+          $ff = "$installed\tools\ffmpeg.exe"
+          $pyw = "$installed\python\pythonw.exe"; $run = "$installed\app\run.py"
+          $src = (Join-Path (Resolve-Path smoke).Path 'long.wav')
+          & $ff -v error -f lavfi -i "anoisesrc=c=pink:a=0.05:d=1200:r=48000" -ac 1 $src
+          $p = Start-Process $pyw -ArgumentList "`"$run`"",'--level','normal',"`"$src`"" -PassThru
+          $peak = 0; $t0 = Get-Date
+          while (-not $p.HasExited) {
+            Get-Process deep-filter -ErrorAction SilentlyContinue | ForEach-Object { if ($_.PeakWorkingSet64 -gt $peak) { $peak = $_.PeakWorkingSet64 } }
+            Start-Sleep -Milliseconds 300
+          }
+          $secs = ((Get-Date) - $t0).TotalSeconds
+          Write-Host ("20-minute file: {0:N0} s, deep-filter peak RAM {1:N0} MiB" -f $secs, ($peak / 1MB))
+          if ($p.ExitCode -ne 0) { Get-Content (Join-Path $env:LOCALAPPDATA 'AudioClean\log.txt') -Encoding utf8; throw "long file failed" }
+
+      - name: Update over the installed version while it is running (no manual delete)
+        shell: pwsh
+        env:
+          AUDIOCLEAN_NO_PAUSE: "1"
+        run: |
+          $installed = Join-Path $env:LOCALAPPDATA 'Programs\AudioClean'
+          $log = Join-Path $env:LOCALAPPDATA 'AudioClean\log.txt'
+          # stands in for an old version that is still busy
+          $old = Start-Process "$installed\python\pythonw.exe" -ArgumentList '-c','"import time; time.sleep(900)"' -PassThru
+          Start-Sleep 2
+          if (-not (Get-Process -Id $old.Id -ErrorAction SilentlyContinue)) { throw "stand-in old process did not start" }
+          Expand-Archive dist\AudioClean-portable.zip -DestinationPath dl2\AudioClean
+          Start-Process cmd.exe -ArgumentList '/c',"`"$((Resolve-Path dl2\AudioClean).Path)\AudioClean.cmd`"" -Wait
+          Get-Content $log -Encoding utf8 | Select-Object -Last 4
+          if (Get-Process -Id $old.Id -ErrorAction SilentlyContinue) { throw "the running old version was not closed" }
+          if (-not (Select-String -Path $log -Pattern 'closed [1-9][0-9]* running old process' -Quiet)) { throw "closing not logged" }
+          if (Test-Path "$installed.old") { throw "old copy left behind" }
+
+      - name: Uninstall removes the menu
+        shell: pwsh
+        run: |
+          $installed = Join-Path $env:LOCALAPPDATA 'Programs\AudioClean'
+          $p = Start-Process "$installed\python\pythonw.exe" -ArgumentList "`"$installed\app\run.py`"",'--uninstall' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "--uninstall failed" }
+          if (Test-Path 'HKCU:\Software\Classes\SystemFileAssociations\.mp4\shell\AudioClean') { throw "menu not removed" }

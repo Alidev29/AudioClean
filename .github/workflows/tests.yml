@@ -1,0 +1,32 @@
+name: tests
+
+# Every push: all tests on Linux, including the ones that run the real deep-filter.
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install ffmpeg and the app
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
+          python -m pip install -e ".[test]"
+
+      - name: Get deep-filter (Linux build of the same version we bundle for Windows)
+        run: |
+          curl -sSfL -o deep-filter https://github.com/Rikorose/DeepFilterNet/releases/download/v0.5.6/deep-filter-0.5.6-x86_64-unknown-linux-musl
+          echo "70775e251eee44c0f2451a1e833326cf8bcbbe304d3e7cd12851e6fce72ef7da  deep-filter" | sha256sum -c -
+          chmod +x deep-filter
+          echo "AUDIOCLEAN_DEEP_FILTER=$PWD/deep-filter" >> "$GITHUB_ENV"
+
+      - name: Tests (all, including real deep-filter)
+        run: python -m pytest -q -o addopts="" -rs
