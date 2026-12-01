@@ -4,6 +4,7 @@ import errno
 import os
 import shutil
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 from audioclean.chunks import extract_command, join_command, plan_chunks
@@ -12,7 +13,7 @@ from audioclean.encode import encode_command
 from audioclean.formats import output_format, output_path_for
 from audioclean.levels import CHUNK_SECONDS, OVERLAP_SECONDS, Level
 from audioclean.loudness import gain_db, measure_command, parse_measured
-from audioclean.probe import NoAudio, probe
+from audioclean.probe import NoAudio, measure_audio_length, probe, wav_seconds
 from audioclean.tools import ToolFailed, ToolMissing, Tools, run
 
 
@@ -20,20 +21,24 @@ def clean_file(src: Path, level: Level, tools: Tools, work_dir: Path,
                on_part: Callable[[int, int], None] = lambda i, n: None) -> Path:
     """Write the cleaned copy next to src and return its path. The original is never touched."""
     info = probe(tools, src)  # raises NoAudio when there is nothing to clean
+    # the real audio length, not the container's guess (used for the parts and the final length)
+    info = replace(info, duration=measure_audio_length(tools, src, info.audio_stream))
     fmt = output_format(src.suffix, info.audio_codec)
     partial = None
     try:
         work_dir.mkdir(parents=True, exist_ok=True)
         cleaned_dir = work_dir / "cleaned"
         chunks = plan_chunks(info.duration, CHUNK_SECONDS, OVERLAP_SECONDS)
-        cleaned = []
+        cleaned, extracted = [], 0.0
         for i, chunk in enumerate(chunks, start=1):
             on_part(i, len(chunks))
             part = work_dir / f"part{i:03d}.wav"
-            run(extract_command(tools, src, info, chunk, part))
+            run(extract_command(tools, src, info, chunk, part, last=i == len(chunks)))
+            extracted += wav_seconds(part) - (OVERLAP_SECONDS if i > 1 else 0)
             run(denoise_command(tools, part, cleaned_dir, level))
             part.unlink()  # keep temp space to about one part
             cleaned.append(cleaned_dir / part.name)
+        info = replace(info, duration=extracted)  # exact length: the output gets exactly this much audio
         joined = work_dir / "joined.wav"
         run(join_command(tools, cleaned, OVERLAP_SECONDS, joined))
         gain = gain_db(parse_measured(run(measure_command(tools, joined))))

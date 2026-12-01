@@ -188,3 +188,71 @@ def test_real_sync_kept(real_tools, tmp_path):
                 audio="aevalsrc='0.9*between(t,5,5.002)+0.01*(random(0)-0.5)':d=10:s=48000")
     out = clean_file(src, Level.NORMAL, real_tools, tmp_path / "work")
     assert peak_time(real_tools, out) == pytest.approx(peak_time(real_tools, src), abs=0.001)
+
+
+# --- container timestamps and durations can't be trusted (found in review) ---
+
+def click_time(tools, path) -> float:
+    """Time of the loudest sample on the file's own timeline (audio start offset included)."""
+    out = subprocess.run([tools.ffprobe, "-v", "error", "-select_streams", "a:0", "-show_entries",
+                          "stream=start_time", "-of", "csv=p=0", path], capture_output=True, text=True).stdout
+    start = float(out.strip() or 0)
+    return start + peak_time(tools, path)
+
+
+def clicky_video(tools, tmp_path):
+    """10 s video; audio is silent except one click at 4.5 s."""
+    return make(tools, tmp_path / "v.mp4", "-f", "lavfi", "-i", "testsrc=d=10:s=160x120:r=10",
+                "-f", "lavfi", "-i", "aevalsrc='0.9*between(t,4.5,4.502)':d=9.5:s=48000",
+                "-map", "0:v", "-map", "1:a", "-c:v", "mpeg4", "-c:a", "aac")
+
+
+def test_sync_kept_when_video_starts_after_audio(fake_tools, tmp_path):
+    v = clicky_video(fake_tools, tmp_path)
+    src = make(fake_tools, tmp_path / "vlate.mp4", "-itsoffset", "0.5", "-i", v, "-i", v,
+               "-map", "0:v", "-map", "1:a", "-c", "copy")
+    out = clean_file(src, Level.NORMAL, fake_tools, tmp_path / "work")
+    assert click_time(fake_tools, out) == pytest.approx(click_time(fake_tools, src), abs=0.01)
+
+
+def test_sync_kept_when_audio_starts_after_video(fake_tools, tmp_path):
+    v = clicky_video(fake_tools, tmp_path)
+    src = make(fake_tools, tmp_path / "alate.mp4", "-i", v, "-itsoffset", "0.5", "-i", v,
+               "-map", "0:v", "-map", "1:a", "-c", "copy")
+    out = clean_file(src, Level.NORMAL, fake_tools, tmp_path / "work")
+    assert click_time(fake_tools, out) == pytest.approx(click_time(fake_tools, src), abs=0.01)
+
+
+def audio_length(tools, path) -> float:
+    """Real length of the first audio track, read from its packets (not the container's guess)."""
+    out = subprocess.run([tools.ffmpeg, "-v", "error", "-i", path, "-map", "0:a:0", "-c", "copy", "-f", "null", "-",
+                          "-progress", "pipe:1"], capture_output=True, text=True, check=True).stdout
+    return int([line for line in out.splitlines() if line.startswith("out_time_us=")][-1].split("=")[1]) / 1e6
+
+
+def test_raw_aac_with_wrong_duration_is_not_cut(fake_tools, tmp_path):
+    # loud first 20 s then 40 s of silence: the ADTS duration estimate says about 22 s
+    src = make(fake_tools, tmp_path / "raw.aac", "-f", "lavfi", "-i", "anoisesrc=a=0.3:r=44100:d=20",
+               "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono:d=40",
+               "-filter_complex", "[0][1]concat=n=2:v=0:a=1", "-c:a", "aac")
+    out = clean_file(src, Level.NORMAL, fake_tools, tmp_path / "work")
+    assert audio_length(fake_tools, out) == pytest.approx(60, abs=0.1)
+
+
+def test_vbr_mp3_without_header_keeps_its_length(fake_tools, tmp_path):
+    # quiet start then loud: without a Xing header the length is guessed from the first frames
+    src = make(fake_tools, tmp_path / "vbr.mp3", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono:d=20",
+               "-f", "lavfi", "-i", "anoisesrc=a=0.3:r=44100:d=40",
+               "-filter_complex", "[0][1]concat=n=2:v=0:a=1", "-c:a", "libmp3lame", "-q:a", "2", "-write_xing", "0")
+    out = clean_file(src, Level.NORMAL, fake_tools, tmp_path / "work")
+    assert audio_length(fake_tools, out) == pytest.approx(60, abs=0.2)
+
+
+def test_webm_without_duration_keeps_its_audio(fake_tools, tmp_path):
+    src = tmp_path / "nodur.webm"
+    with open(src, "wb") as f:  # written to a pipe, like browser recordings: no duration in the file
+        subprocess.run([fake_tools.ffmpeg, "-v", "error", "-f", "lavfi", "-i", "testsrc=d=5:s=160x120:r=10",
+                        "-f", "lavfi", "-i", "sine=440:d=5", "-c:v", "libvpx", "-c:a", "libopus", "-f", "webm",
+                        "pipe:1"], stdout=f, check=True)
+    out = clean_file(src, Level.NORMAL, fake_tools, tmp_path / "work")
+    assert audio_length(fake_tools, out) == pytest.approx(5, abs=0.1)

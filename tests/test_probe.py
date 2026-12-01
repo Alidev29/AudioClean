@@ -80,3 +80,24 @@ def test_probe_real_file(tmp_path, ffmpeg_tools):
     info = probe(ffmpeg_tools, f)
     assert (info.sample_rate, info.channels, info.audio_codec) == (44100, 2, "mp3")
     assert info.duration == pytest.approx(2.0, abs=0.1)
+
+
+@pytest.mark.ffmpeg
+def test_measure_audio_length_reads_packets(tmp_path, ffmpeg_tools):
+    from audioclean.probe import measure_audio_length
+
+    f = tmp_path / "raw.aac"  # ADTS: the container only guesses its duration
+    subprocess.run([ffmpeg_tools.ffmpeg, "-v", "error", "-f", "lavfi", "-i", "anoisesrc=a=0.3:r=44100:d=5",
+                    "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono:d=10", "-filter_complex",
+                    "[0][1]concat=n=2:v=0:a=1", "-c:a", "aac", f], check=True)
+    assert measure_audio_length(ffmpeg_tools, f, 0) == pytest.approx(15, abs=0.1)
+
+
+@pytest.mark.ffmpeg
+def test_wav_seconds_exact(tmp_path, ffmpeg_tools):
+    from audioclean.probe import wav_seconds
+
+    f = tmp_path / "a.wav"
+    subprocess.run([ffmpeg_tools.ffmpeg, "-v", "error", "-f", "lavfi", "-i", "sine=440:d=0.505:r=48000",
+                    "-c:a", "pcm_f32le", f], check=True)
+    assert wav_seconds(f) == pytest.approx(0.505, abs=1e-4)

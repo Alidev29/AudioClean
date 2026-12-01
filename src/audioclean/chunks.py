@@ -39,12 +39,19 @@ def _num(x: float) -> str:
     return f"{x:.6f}".rstrip("0").rstrip(".")
 
 
-def extract_command(tools: Tools, src: Path, info: MediaInfo, chunk: Chunk, out_wav: Path) -> list:
+def extract_command(tools: Tools, src: Path, info: MediaInfo, chunk: Chunk, out_wav: Path,
+                    last: bool = False) -> list:
     """One part of the first audio track as 48 kHz 32-bit float WAV (what deep-filter works at)."""
-    return [
-        tools.ffmpeg, "-v", "error", "-nostdin", "-y",
-        "-ss", _num(chunk.start), "-t", _num(chunk.length), "-i", src,
-        "-map", f"0:a:{info.audio_stream}", "-vn", "-ar", "48000", "-c:a", "pcm_f32le", out_wav,
+    cmd: list = [tools.ffmpeg, "-v", "error", "-nostdin", "-y"]
+    if chunk.start > 0:  # no -ss for the first part: on MP4 it jumps to a video keyframe and drops early audio
+        cmd += ["-ss", _num(chunk.start)]
+    if not last:  # the last part reads to the real end (the container's duration can be wrong)
+        cmd += ["-t", _num(chunk.length)]
+    return cmd + [
+        "-i", src, "-map", f"0:a:{info.audio_stream}", "-vn",
+        # async/first_pts: audio that starts after the video gets leading silence, so it stays in sync;
+        # gaps in phone recordings are filled the same way
+        "-af", "aresample=48000:async=1:first_pts=0", "-c:a", "pcm_f32le", out_wav,
     ]
 
 

@@ -43,8 +43,21 @@ def test_extract_command_takes_first_audio_track(tmp_path):
     cmd = [str(c) for c in extract_command(tools, tmp_path / "in.mp4", info, Chunk(599, 601), tmp_path / "p.wav")]
     assert cmd[cmd.index("-ss") + 1] == "599" and cmd[cmd.index("-t") + 1] == "601"
     assert cmd[cmd.index("-map") + 1] == "0:a:0"
-    assert ["-ar", "48000"] == cmd[cmd.index("-ar"):cmd.index("-ar") + 2]
+    assert "aresample=48000:async=1:first_pts=0" in cmd  # keeps the audio's start offset and fills gaps
     assert "pcm_f32le" in cmd and cmd[-1] == str(tmp_path / "p.wav")
+
+
+def test_first_chunk_is_not_seeked_and_last_has_no_length(tmp_path):
+    """-ss on an MP4 jumps to a video keyframe (drops early audio); the last part reads to the real end."""
+    from audioclean.tools import Tools
+
+    tools = Tools(tmp_path / "ffmpeg", tmp_path / "ffprobe", tmp_path / "df")
+    info = MediaInfo(30, True, 0, 44100, 2, "aac")
+    first = [str(c) for c in extract_command(tools, tmp_path / "in.mp4", info, Chunk(0, 600), tmp_path / "p.wav")]
+    assert "-ss" not in first and first[first.index("-t") + 1] == "600"
+    last = [str(c) for c in extract_command(tools, tmp_path / "in.mp4", info, Chunk(599, 31), tmp_path / "p.wav",
+                                            last=True)]
+    assert "-t" not in last and last[last.index("-ss") + 1] == "599"
 
 
 def test_join_two_parts_uses_acrossfade(tmp_path):
