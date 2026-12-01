@@ -39,18 +39,19 @@ def samples(tools, path) -> "array.array":
     return array.array("f", raw)
 
 
-def si_snr(tools, reference, test) -> float:
-    """Scale-invariant SNR (dB) of test against reference: how much of test is the reference
-    signal, whatever its volume. Higher = cleaner."""
+def si_snr(tools, reference, test, start: float = 0, end: float | None = None) -> float:
+    """Scale-invariant SNR (dB) of test against reference (optionally only [start, end] seconds):
+    how much of test is the reference signal, whatever its volume. Higher = cleaner."""
     import math
 
     ref, est = samples(tools, reference), samples(tools, test)
     n = min(len(ref), len(est))
-    dot = sum(ref[i] * est[i] for i in range(n))
-    ref_energy = sum(ref[i] * ref[i] for i in range(n))
+    lo, hi = int(start * 48000), n if end is None else min(n, int(end * 48000))
+    dot = sum(ref[i] * est[i] for i in range(lo, hi))
+    ref_energy = sum(ref[i] * ref[i] for i in range(lo, hi))
     scale = dot / ref_energy
-    target = sum((scale * ref[i]) ** 2 for i in range(n))
-    error = sum((est[i] - scale * ref[i]) ** 2 for i in range(n))
+    target = sum((scale * ref[i]) ** 2 for i in range(lo, hi))
+    error = sum((est[i] - scale * ref[i]) ** 2 for i in range(lo, hi))
     return 10 * math.log10(target / error)
 
 

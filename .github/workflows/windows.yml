@@ -90,14 +90,14 @@ jobs:
           Write-Host "duration in=$d1 out=$d2"
           if ([math]::Abs($d1 - $d2) -gt 0.05) { throw "duration changed" }
 
-      - name: Speed and memory on a 20-minute recording (two parts)
+      - name: Speed and memory on a 1-hour recording (six parts)
         shell: pwsh
         run: |
           $installed = Join-Path $env:LOCALAPPDATA 'Programs\AudioClean'
           $ff = "$installed\tools\ffmpeg.exe"
           $pyw = "$installed\python\pythonw.exe"; $run = "$installed\app\run.py"
           $src = (Join-Path (Resolve-Path smoke).Path 'long.wav')
-          & $ff -v error -f lavfi -i "anoisesrc=c=pink:a=0.05:d=1200:r=48000" -ac 1 $src
+          & $ff -v error -f lavfi -i "anoisesrc=c=pink:a=0.05:d=3600:r=48000" -ac 1 $src
           $p = Start-Process $pyw -ArgumentList "`"$run`"",'--level','normal',"`"$src`"" -PassThru
           $peak = 0; $t0 = Get-Date
           while (-not $p.HasExited) {
@@ -105,7 +105,7 @@ jobs:
             Start-Sleep -Milliseconds 300
           }
           $secs = ((Get-Date) - $t0).TotalSeconds
-          Write-Host ("20-minute file: {0:N0} s, deep-filter peak RAM {1:N0} MiB" -f $secs, ($peak / 1MB))
+          Write-Host ("1-hour file: {0:N0} s, deep-filter peak RAM {1:N0} MiB" -f $secs, ($peak / 1MB))
           if ($p.ExitCode -ne 0) { Get-Content (Join-Path $env:LOCALAPPDATA 'AudioClean\log.txt') -Encoding utf8; throw "long file failed" }
 
       - name: Update over the installed version while it is running (no manual delete)

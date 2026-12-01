@@ -72,3 +72,35 @@ def test_system_dlls_used_by_ffmpeg_and_deep_filter_are_known():
     assert is_windows_dll("AVRT.dll")  # ffmpeg's avutil/avdevice: Windows multimedia scheduler
     assert is_windows_dll("bcryptprimitives.dll")  # deep-filter (Rust): Windows random numbers
     assert not is_windows_dll("MSVCP140.dll")
+
+
+def test_every_bundled_python_package_is_pinned_with_a_hash():
+    """The zip the release workflow builds later must contain exactly what was tested."""
+    for name in ("requirements-windows.txt", "requirements-vc-runtime.txt"):
+        lines = [l for l in (ROOT / "packaging" / name).read_text().splitlines() if l and not l.startswith("#")]
+        assert lines
+        for line in lines:
+            assert "==" in line and "--hash=sha256:" in line, line
+
+
+def test_python_package_is_checked_against_its_hash(tmp_path, monkeypatch):
+    calls = []
+
+    def fake_fetch(url, sha, cache):
+        calls.append((url, sha))
+        raise SystemExit("stop")
+
+    monkeypatch.setattr(bp, "fetch_pinned", fake_fetch)
+    with pytest.raises(SystemExit):
+        bp.fetch_python(tmp_path / "python", tmp_path)
+    assert calls == [(bp.NUGET_URL, bp.PYTHON_SHA256)] and len(bp.PYTHON_SHA256) == 64
+
+
+def test_wheels_are_installed_with_require_hashes(tmp_path, monkeypatch):
+    cmds = []
+    monkeypatch.setattr(bp.subprocess, "run", lambda cmd, check: cmds.append(cmd))
+    monkeypatch.setattr(bp.shutil, "copytree", lambda *a, **k: None)
+    (tmp_path / "app").mkdir()
+    bp.install_app(tmp_path / "app")
+    assert "--require-hashes" in cmds[0] and "--no-deps" in cmds[0]
+    assert str(ROOT / "packaging" / "requirements-windows.txt") in cmds[0]

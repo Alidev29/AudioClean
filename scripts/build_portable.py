@@ -27,9 +27,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # scripts/ (check_dlls
 PYTHON_VERSION = "3.11.9"
 NUGET_URL = f"https://api.nuget.org/v3-flatcontainer/python/{PYTHON_VERSION}/python.{PYTHON_VERSION}.nupkg"
 
-# Written out because pyproject markers (sys_platform == 'win32') are evaluated for the
-# machine running pip, not for the target.
-WINDOWS_REQUIREMENTS = ["filelock>=3.15", "windows-toasts>=1.3"]
+PYTHON_SHA256 = "9283876d58c017e0e846f95b490da3bca0fc0a6ee1134b2870677cfb7eec3c67"
+
+# Exact versions + hashes (a later build must contain exactly what was tested).
+WINDOWS_REQUIREMENTS = ROOT / "packaging" / "requirements-windows.txt"
+VC_RUNTIME_REQUIREMENT = ROOT / "packaging" / "requirements-vc-runtime.txt"
 
 # DeepFilterNet 3 command-line tool, model built in. MIT / Apache-2.0 (code and weights).
 DEEP_FILTER = (
@@ -147,11 +149,7 @@ def extract_ffmpeg(zip_path: Path, tools: Path, licenses: Path) -> None:
 
 
 def fetch_python(dest: Path, cache: Path) -> None:
-    pkg = cache / f"python.{PYTHON_VERSION}.nupkg"
-    if not pkg.exists():
-        part = pkg.with_suffix(".part")
-        _download(NUGET_URL, part)
-        part.replace(pkg)
+    pkg = fetch_pinned(NUGET_URL, PYTHON_SHA256, cache)
     with zipfile.ZipFile(pkg) as z:
         for info in z.infolist():
             if info.filename.startswith("tools/") and not info.is_dir():
@@ -174,8 +172,8 @@ def add_vc_runtime(python_dir: Path, cache: Path) -> None:
     if not list(wheels.glob("*.whl")):
         subprocess.run(
             [sys.executable, "-m", "pip", "download", "--quiet", "--disable-pip-version-check", "--no-deps",
-             "--platform", "win_amd64", "--python-version", "3.11", "--only-binary=:all:", "-d", str(wheels),
-             "msvc-runtime"],
+             "--require-hashes", "--platform", "win_amd64", "--python-version", "3.11", "--only-binary=:all:",
+             "-d", str(wheels), "-r", str(VC_RUNTIME_REQUIREMENT)],
             check=True,
         )
     with zipfile.ZipFile(next(wheels.glob("*.whl"))) as z:
@@ -192,7 +190,7 @@ def install_app(app: Path) -> None:
     subprocess.run(
         [sys.executable, "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "--target", str(app),
          "--platform", "win_amd64", "--python-version", "3.11", "--implementation", "cp", "--only-binary=:all:",
-         *WINDOWS_REQUIREMENTS],
+         "--no-deps", "--require-hashes", "-r", str(WINDOWS_REQUIREMENTS)],
         check=True,
     )
     shutil.copytree(ROOT / "src" / "audioclean", app / "audioclean", ignore=shutil.ignore_patterns("__pycache__"))

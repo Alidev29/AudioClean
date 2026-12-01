@@ -138,6 +138,8 @@ def speech(tmp_path_factory):
     try:
         urllib.request.urlretrieve(SPEECH_URL, path)
     except OSError as exc:
+        if os.environ.get("CI"):  # in GitHub CI these quality checks must run, not vanish
+            raise
         pytest.skip(f"speech sample not reachable: {exc}")
     assert hashlib.sha256(path.read_bytes()).hexdigest() == SPEECH_SHA256
     return path
@@ -171,6 +173,24 @@ def test_real_light_removes_less(real_tools, speech, tmp_path):
     light = clean_file(noisy, Level.LIGHT, real_tools, tmp_path / "w2")
     light_gain = improvement(real_tools, speech, noisy, light)
     assert 2 <= light_gain <= improvement(real_tools, speech, noisy, normal)
+
+
+@pytest.mark.deepfilter
+def test_real_no_seam_between_parts(real_tools, speech, tmp_path, monkeypatch):
+    """Each part starts deep-filter afresh; the crossfade must hide that. Cleaned in 20 s parts,
+    the result around each join must match the same file cleaned in one go."""
+    long_speech = make(real_tools, tmp_path / "long.wav", "-stream_loop", "5", "-i", speech, "-c:a", "pcm_s16le")
+    noisy = make(real_tools, tmp_path / "n.wav", "-i", long_speech, "-f", "lavfi",
+                 "-i", "anoisesrc=c=pink:a=0.12:r=48000:d=64",
+                 "-filter_complex", "[0][1]amix=2:duration=first:normalize=0", "-c:a", "pcm_s16le")
+    whole = clean_file(noisy, Level.NORMAL, real_tools, tmp_path / "w1")
+    whole = whole.rename(tmp_path / "whole.wav")
+    monkeypatch.setattr(pipeline, "CHUNK_SECONDS", 20.0)
+    parts = clean_file(noisy, Level.NORMAL, real_tools, tmp_path / "w2")
+    for seam in (20, 40, 60):
+        near = si_snr(real_tools, whole, parts, seam - 1.5, seam + 1.5)
+        print(f"seam at {seam} s: parts vs whole {near:.1f} dB")
+        assert near >= 10
 
 
 def peak_time(tools, path) -> float:
