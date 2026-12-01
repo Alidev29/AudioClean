@@ -1,0 +1,67 @@
+import subprocess
+
+import pytest
+
+from audioclean.loudness import audio_filter, gain_db, measure_command, parse_measured
+from audioclean.tools import run
+from tests.audio import peak_db
+
+SAMPLE = """size=N/A time=00:00:00.10 bitrate=N/A speed=2.41x
+[Parsed_loudnorm_0 @ 0x5603163ec500]
+{
+\t"input_i" : "-27.31",
+\t"input_tp" : "-18.06",
+\t"normalization_type" : "dynamic",
+\t"target_offset" : "-0.05"
+}
+"""
+
+
+def test_gain_raises_quiet():
+    assert gain_db(-24.0) == 8.0
+
+
+def test_gain_never_lowers():
+    assert gain_db(-10.0) == 0.0
+
+
+def test_gain_capped():
+    assert gain_db(-40.0) == 12.0
+
+
+def test_silence():
+    assert gain_db(float("-inf")) == 0.0
+
+
+def test_parse_measured():
+    assert parse_measured(SAMPLE) == -27.31
+    assert parse_measured(SAMPLE.replace("-27.31", "-inf")) == float("-inf")
+
+
+def test_filter_has_limiter_only_when_boosting():
+    assert "alimiter" not in audio_filter(0.0, 10, 48000)
+    f = audio_filter(5.0, 10, 48000)
+    assert "volume=5.00dB" in f and "limit=0.8414" in f
+
+
+def test_filter_restores_rate_and_length():
+    f = audio_filter(0.0, 12.5, 44100)
+    assert "aresample=44100" in f and "apad=whole_dur=12.5" in f and "atrim=end=12.5" in f
+
+
+def _measure(tools, path):
+    return parse_measured(run(measure_command(tools, path)))
+
+
+@pytest.mark.ffmpeg
+def test_quiet_file_lands_on_target(tmp_path, ffmpeg_tools):
+    quiet = tmp_path / "q.wav"
+    subprocess.run([ffmpeg_tools.ffmpeg, "-v", "error", "-f", "lavfi", "-i", "anoisesrc=c=pink:a=0.2:d=20",
+                    "-ar", "48000", "-c:a", "pcm_f32le", quiet], check=True)
+    measured = _measure(ffmpeg_tools, quiet)
+    assert -36 < measured < -24
+    out = tmp_path / "o.wav"
+    run([ffmpeg_tools.ffmpeg, "-v", "error", "-y", "-i", quiet,
+         "-af", audio_filter(gain_db(measured), 20.0, 48000), "-c:a", "pcm_f32le", out])
+    assert _measure(ffmpeg_tools, out) == pytest.approx(-16.0, abs=1.0)
+    assert peak_db(ffmpeg_tools, out) <= -1.3
