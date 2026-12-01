@@ -13,7 +13,7 @@ def test_denoise_command_strong(tmp_path):
 def test_denoise_command_light(tmp_path):
     tools = Tools(tmp_path / "ffmpeg", tmp_path / "ffprobe", tmp_path / "deep-filter")
     cmd = [str(c) for c in denoise_command(tools, tmp_path / "p.wav", tmp_path / "out", Level.LIGHT)]
-    assert cmd[1:4] == ["-D", "-a", "18"]
+    assert cmd[1:4] == ["-D", "-a", "100"]  # light is mixed in afterwards (bands.py)
 
 
 def test_fake_deep_filter_matches_real_output_shape(fake_tools, tmp_path):

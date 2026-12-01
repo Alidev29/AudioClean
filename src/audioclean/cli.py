@@ -13,7 +13,7 @@ from pathlib import Path
 from audioclean import notify, paths, pipeline, shellmenu
 from audioclean.formats import SUPPORTED_EXTS
 from audioclean.jobqueue import STALE_REASON, Job, WorkerReport, enqueue, run_worker
-from audioclean.levels import COMPARE_VARIANTS, Level
+from audioclean.levels import Level
 from audioclean.paths import app_home, install_dir, log_path, package_root
 from audioclean.tools import find_tools
 
@@ -199,16 +199,6 @@ def _shell(install: bool) -> int:
 
 # --- processing -------------------------------------------------------------------------------
 
-def _compare(src: Path) -> Path:
-    """Temporary "مقارنة": the same file cleaned 5 ways (<name>_clean_1 ... _clean_5)."""
-    tools = find_tools()
-    out = src
-    for i, variant in enumerate(COMPARE_VARIANTS, start=1):
-        notify.notify(notify.TITLE, f"مقارنة: نسخة {i} من {len(COMPARE_VARIANTS)}", tag=PROGRESS_TAG)
-        out = pipeline.clean_file(src, Level.COMPARE, tools, app_home() / "tmp" / uuid.uuid4().hex, variant=variant)
-    return out
-
-
 def _handle(job: Job) -> Path:
     """Clean one queued file; failures are raised with a short Arabic reason for the toast."""
     t0 = time.perf_counter()
@@ -218,11 +208,8 @@ def _handle(job: Job) -> Path:
             notify.notify(notify.TITLE, f"جارٍ التنظيف… (جزء {i} من {n})", tag=PROGRESS_TAG)
 
     try:
-        if job.level == Level.COMPARE:
-            out = _compare(Path(job.path))
-        else:
-            out = pipeline.clean_file(Path(job.path), Level(job.level), find_tools(),
-                                      app_home() / "tmp" / uuid.uuid4().hex, on_part=on_part)
+        out = pipeline.clean_file(Path(job.path), Level(job.level), find_tools(),
+                                  app_home() / "tmp" / uuid.uuid4().hex, on_part=on_part)
     except Exception as exc:
         log.exception("failed %s (level=%s)", job.path, job.level)
         raise RuntimeError(pipeline.arabic_reason(exc)) from exc

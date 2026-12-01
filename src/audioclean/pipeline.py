@@ -6,6 +6,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
+from audioclean.bands import mix_command
 from audioclean.chunks import extract_command, join_command, plan_chunks
 from audioclean.denoise import denoise_command
 from audioclean.encode import encode_command
@@ -18,13 +19,9 @@ from audioclean.tools import ToolFailed, ToolMissing, Tools, run
 
 
 def clean_file(src: Path, level: Level, tools: Tools, work_dir: Path,
-               on_part: Callable[[int, int], None] = lambda i, n: None,
-               variant: tuple[str, list[str]] | None = None) -> Path:
-    """Write the cleaned copy next to src and return its path. The original is never touched.
-
-    variant = (name, deep-filter options), used by "مقارنة" instead of the level's own settings.
-    """
-    tag, df_args = variant if variant else (SHORT_NAMES[level], None)
+               on_part: Callable[[int, int], None] = lambda i, n: None) -> Path:
+    """Write the cleaned copy next to src and return its path. The original is never touched."""
+    tag = SHORT_NAMES[level]
     info = probe(tools, src)  # raises NoAudio when there is nothing to clean
     # the real audio length, not the container's guess (used for the parts and the final length)
     info = replace(info, duration=measure_audio_length(tools, src, info.audio_stream))
@@ -48,9 +45,13 @@ def clean_file(src: Path, level: Level, tools: Tools, work_dir: Path,
             part = work_dir / f"part{i:03d}.wav"
             run(extract_command(tools, src, info, chunk, part, last=i == len(chunks)))
             lengths.append(wav_seconds(part))
-            run(denoise_command(tools, part, cleaned_dir, level, df_args))
+            run(denoise_command(tools, part, cleaned_dir, level))
+            # give part of the removed noise back, gently above 4 kHz (where "س" is)
+            mixed = work_dir / f"mixed{i:03d}.wav"
+            run(mix_command(tools, part, cleaned_dir / part.name, lengths[-1], level, mixed))
             part.unlink()  # keep temp space to about one part
-            cleaned.append(cleaned_dir / part.name)
+            (cleaned_dir / part.name).unlink()
+            cleaned.append(mixed)
         # exact length: the output gets exactly as much audio as was read (overlaps counted once)
         info = replace(info, duration=sum(lengths) - (len(lengths) - 1) * OVERLAP_SECONDS)
         joined = work_dir / "joined.wav"

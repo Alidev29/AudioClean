@@ -10,7 +10,7 @@ from audioclean import pipeline
 from audioclean.levels import Level
 from audioclean.pipeline import arabic_reason, clean_file
 from audioclean.probe import NoAudio, probe
-from audioclean.tools import ToolFailed, ToolMissing, Tools
+from audioclean.tools import ToolFailed, ToolMissing, Tools, run
 from tests.audio import alignment_report, peak_db, si_snr, wav_duration
 
 pytestmark = pytest.mark.ffmpeg
@@ -122,13 +122,19 @@ def test_level_name_in_output(fake_tools, tmp_path):
     assert clean_file(src, Level.STRONG, fake_tools, tmp_path / "w").name == "x_clean_قوي.mp3"
 
 
-def test_compare_variant_uses_its_own_settings_and_name(fake_tools, tmp_path, monkeypatch):
+def test_deep_filter_runs_once_at_full_strength_then_bands_are_mixed(fake_tools, tmp_path, monkeypatch):
     log = tmp_path / "df-args.txt"
     monkeypatch.setenv("FAKE_DF_LOG", str(log))
-    src = make(fake_tools, tmp_path / "x.mp3", "-f", "lavfi", "-i", "sine=440:d=1")
-    out = clean_file(src, Level.COMPARE, fake_tools, tmp_path / "w", variant=("3", ["-a", "30"]))
-    assert out.name == "x_clean_3.mp3"
-    assert log.read_text().split() == ["-D", "-a", "30", "-o"]
+    src = make(fake_tools, tmp_path / "x.wav", "-f", "lavfi", "-i", "anoisesrc=c=pink:a=0.3:d=3:r=48000")
+    seen = []
+    real_run = pipeline.run
+    monkeypatch.setattr(pipeline, "run", lambda cmd: seen.append(cmd) or real_run(cmd))
+    out = clean_file(src, Level.LIGHT, fake_tools, tmp_path / "w")
+    assert log.read_text().split() == ["-D", "-a", "100", "-o"]
+    assert any("acrossover=split=4000" in " ".join(map(str, c)) for c in seen)
+    # the fake removes nothing, so mixing gives back exactly the input
+    from tests.audio import si_snr as score
+    assert score(fake_tools, src, out, 0.2, 2.8) > 30
 
 
 def test_arabic_reasons():
@@ -217,6 +223,21 @@ def test_real_no_seam_between_parts(real_tools, speech, tmp_path, monkeypatch):
         near = si_snr(real_tools, whole, parts, seam - 1.5, seam + 1.5)
         print(f"seam at {seam} s: parts vs whole {near:.1f} dB")
         assert near >= 10
+
+
+@pytest.mark.deepfilter
+def test_real_attenuation_limit_is_a_mix(real_tools, speech, tmp_path):
+    """bands.py relies on this: deep-filter -a 18 == (1-g)*(-a 100) + g*noisy, g = 10^(-18/20)."""
+    noisy = noisy_speech(real_tools, speech, tmp_path / "n.wav")
+    for name, args in (("full", ["-a", "100"]), ("lim", ["-a", "18"])):
+        run([real_tools.deep_filter, "-D", *args, "-o", tmp_path / name, noisy])
+    g = 10 ** (-18 / 20)
+    mixed = make(real_tools, tmp_path / "mixed.wav", "-i", tmp_path / "full" / "n.wav", "-i", noisy,
+                 "-filter_complex", f"[0][1]amix=inputs=2:weights={1 - g:.6f} {g:.6f}:normalize=0:duration=first",
+                 "-c:a", "pcm_f32le")
+    score = si_snr(real_tools, tmp_path / "lim" / "n.wav", mixed)
+    print(f"-a 18 vs computed mix: {score:.1f} dB")
+    assert score > 30
 
 
 def peak_time(tools, path) -> float:
