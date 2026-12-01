@@ -42,7 +42,7 @@ jobs:
         run: |
           $env:PATH = "$((Resolve-Path dist\AudioClean\tools).Path);$env:PATH"
           $env:AUDIOCLEAN_DEEP_FILTER = (Resolve-Path dist\AudioClean\tools\deep-filter.exe).Path
-          python -m pytest -q -o addopts="" -rs
+          python -m pytest -q -o addopts="" -rsP  # -P: show the printed SI-SNR numbers
 
       - name: Do what the user does (unzip into a folder with Arabic and spaces, double-click)
         shell: pwsh
