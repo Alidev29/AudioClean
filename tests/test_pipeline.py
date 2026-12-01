@@ -250,11 +250,15 @@ def peak_time(tools, path) -> float:
 
 
 @pytest.mark.deepfilter
-def test_real_sync_kept(real_tools, tmp_path):
-    src = video(real_tools, tmp_path / "c.mp4", seconds=10,
-                audio="aevalsrc='0.9*between(t,5,5.002)+0.01*(random(0)-0.5)':d=10:s=48000")
+def test_real_sync_kept(real_tools, speech, tmp_path):
+    """Voice in a video stays in time with the picture. SI-SNR against the clean speech collapses
+    if the cleaned voice is off by even a millisecond, so a clear gain proves the timing.
+    (A lone click is no use here: deep-filter removes clicks as noise.)"""
+    noisy = noisy_speech(real_tools, speech, tmp_path / "n.wav")
+    src = make(real_tools, tmp_path / "v.mp4", "-f", "lavfi", "-i", "testsrc=d=10.6:s=160x120:r=25", "-i", noisy,
+               "-c:v", "mpeg4", "-c:a", "aac", "-b:a", "256k", "-shortest")
     out = clean_file(src, Level.NORMAL, real_tools, tmp_path / "work")
-    assert peak_time(real_tools, out) == pytest.approx(peak_time(real_tools, src), abs=0.001)
+    assert improvement(real_tools, speech, src, out) >= 6
 
 
 # --- container timestamps and durations can't be trusted (found in review) ---
