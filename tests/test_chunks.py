@@ -3,7 +3,7 @@ import subprocess
 import pytest
 
 from audioclean.chunks import Chunk, extract_command, join_command, plan_chunks
-from audioclean.probe import MediaInfo
+from audioclean.probe import MediaInfo, wav_seconds
 from audioclean.tools import run
 from tests.audio import rms_db, wav_duration
 
@@ -64,17 +64,20 @@ def test_join_two_parts_uses_acrossfade(tmp_path):
     from audioclean.tools import Tools
 
     tools = Tools(tmp_path / "ffmpeg", tmp_path / "ffprobe", tmp_path / "df")
-    cmd = [str(c) for c in join_command(tools, [tmp_path / "a.wav", tmp_path / "b.wav"], 1.0, tmp_path / "o.wav")]
+    cmd = [str(c) for c in join_command(tools, [tmp_path / "a.wav", tmp_path / "b.wav"], [600, 601], 1.0,
+                                        tmp_path / "o.wav")]
     graph = cmd[cmd.index("-filter_complex") + 1]
     assert "acrossfade=d=1" in graph and "c1=tri" in graph and "c2=tri" in graph
+    assert "[0:a]apad=whole_dur=600,atrim=end=600" in graph and "[1:a]apad=whole_dur=601,atrim=end=601" in graph
 
 
-def test_join_one_part_has_no_filter(tmp_path):
+def test_join_one_part_only_restores_its_length(tmp_path):
     from audioclean.tools import Tools
 
     tools = Tools(tmp_path / "ffmpeg", tmp_path / "ffprobe", tmp_path / "df")
-    cmd = [str(c) for c in join_command(tools, [tmp_path / "a.wav"], 1.0, tmp_path / "o.wav")]
-    assert "-filter_complex" not in cmd
+    cmd = [str(c) for c in join_command(tools, [tmp_path / "a.wav"], [12.5], 1.0, tmp_path / "o.wav")]
+    graph = cmd[cmd.index("-filter_complex") + 1]
+    assert graph == "[0:a]apad=whole_dur=12.5,atrim=end=12.5[p0]" and "acrossfade" not in graph
 
 
 @pytest.mark.ffmpeg
@@ -83,14 +86,16 @@ def test_extract_and_join_roundtrip(tmp_path, ffmpeg_tools):
     subprocess.run([ffmpeg_tools.ffmpeg, "-v", "error", "-f", "lavfi", "-i", "sine=440:d=25",
                     "-ar", "48000", src], check=True)
     info = MediaInfo(25.0, False, 0, 48000, 1, "pcm_s16le")
-    parts = []
-    for i, chunk in enumerate(plan_chunks(25.0, size=10, overlap=1)):
+    parts, lengths = [], []
+    chunks = plan_chunks(25.0, size=10, overlap=1)
+    for i, chunk in enumerate(chunks):
         part = tmp_path / f"p{i}.wav"
-        run(extract_command(ffmpeg_tools, src, info, chunk, part))
+        run(extract_command(ffmpeg_tools, src, info, chunk, part, last=i == len(chunks) - 1))
         parts.append(part)
+        lengths.append(wav_seconds(part))
     assert len(parts) == 3
     joined = tmp_path / "j.wav"
-    run(join_command(ffmpeg_tools, parts, 1.0, joined))
+    run(join_command(ffmpeg_tools, parts, lengths, 1.0, joined))
     assert wav_duration(ffmpeg_tools, joined) == pytest.approx(25.0, abs=0.02)
     whole = rms_db(ffmpeg_tools, joined, 2, 8)
     for seam in (10, 20):  # loudness around each join matches the rest (no dip or bump)

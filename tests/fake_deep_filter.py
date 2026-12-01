@@ -2,7 +2,9 @@
 """Stand-in for deep-filter in tests (the real one runs in CI only).
 
 Same command line and output as the real tool: writes OUT_DIR/<input name> as 16-bit WAV,
-dropping the last partial 480-sample hop like the real tool, but changes nothing else.
+dropping the last partial 480-sample hop like the real tool, and with -D the output is DELAY
+samples shorter (the real tool cuts its own delay from the start, so the content stays in
+time and the end comes up short). Changes nothing else.
 FAKE_DF_FAIL=1 makes it fail like a crash.
 """
 
@@ -14,6 +16,7 @@ import sys
 from pathlib import Path
 
 HOP = 480
+DELAY = 1440  # DeepFilterNet 3 at 48 kHz: (fft 960 - hop 480) + lookahead 2 * 480
 
 
 def frames(wav: Path) -> int:
@@ -38,6 +41,8 @@ def main(argv):
     src = Path(argv[-1])
     out_dir.mkdir(parents=True, exist_ok=True)
     keep = frames(src) // HOP * HOP
+    if "-D" in argv:
+        keep = max(keep - DELAY, 0)
     subprocess.run([shutil.which("ffmpeg"), "-v", "error", "-y", "-i", src, "-af", f"atrim=end_sample={keep}",
                     "-c:a", "pcm_s16le", out_dir / src.name], check=True)
     return 0

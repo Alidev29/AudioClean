@@ -105,6 +105,18 @@ def test_parts_reported(fake_tools, tmp_path, monkeypatch):
     assert wav_duration(fake_tools, out) == pytest.approx(25.0, abs=0.02)
 
 
+def test_parts_join_without_shifting_the_audio(fake_tools, tmp_path, monkeypatch):
+    """Each cleaned part comes back a little short; the join must not pull later audio earlier."""
+    from tests.audio import si_snr as score
+
+    src = make(fake_tools, tmp_path / "n.wav", "-f", "lavfi", "-i", "anoisesrc=c=white:a=0.2:d=25:r=48000",
+               "-c:a", "pcm_s16le")
+    whole = clean_file(src, Level.NORMAL, fake_tools, tmp_path / "w1").rename(tmp_path / "whole.wav")
+    monkeypatch.setattr(pipeline, "CHUNK_SECONDS", 10.0)
+    parts = clean_file(src, Level.NORMAL, fake_tools, tmp_path / "w2")
+    assert score(fake_tools, whole, parts, 20, 24) > 30  # after the second join: same samples, same time
+
+
 def test_arabic_reasons():
     assert arabic_reason(ToolMissing("ffmpeg")) == "البرنامج غير مكتمل، أعد التثبيت"
     assert arabic_reason(ToolFailed("ffmpeg", 1, "Error: No space left on device")) == "المساحة على القرص لا تكفي"

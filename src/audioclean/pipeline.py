@@ -37,18 +37,19 @@ def clean_file(src: Path, level: Level, tools: Tools, work_dir: Path,
         work_dir.mkdir(parents=True, exist_ok=True)
         cleaned_dir = work_dir / "cleaned"
         chunks = plan_chunks(info.duration, CHUNK_SECONDS, OVERLAP_SECONDS)
-        cleaned, extracted = [], 0.0
+        cleaned, lengths = [], []
         for i, chunk in enumerate(chunks, start=1):
             on_part(i, len(chunks))
             part = work_dir / f"part{i:03d}.wav"
             run(extract_command(tools, src, info, chunk, part, last=i == len(chunks)))
-            extracted += wav_seconds(part) - (OVERLAP_SECONDS if i > 1 else 0)
+            lengths.append(wav_seconds(part))
             run(denoise_command(tools, part, cleaned_dir, level))
             part.unlink()  # keep temp space to about one part
             cleaned.append(cleaned_dir / part.name)
-        info = replace(info, duration=extracted)  # exact length: the output gets exactly this much audio
+        # exact length: the output gets exactly as much audio as was read (overlaps counted once)
+        info = replace(info, duration=sum(lengths) - (len(lengths) - 1) * OVERLAP_SECONDS)
         joined = work_dir / "joined.wav"
-        run(join_command(tools, cleaned, OVERLAP_SECONDS, joined))
+        run(join_command(tools, cleaned, lengths, OVERLAP_SECONDS, joined))
         gain = gain_db(parse_measured(run(measure_command(tools, joined))))
 
         run(encode_command(tools, src, info, joined, gain, fmt, partial))

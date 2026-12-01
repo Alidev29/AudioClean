@@ -52,7 +52,7 @@ def si_snr(tools, reference, test, start: float = 0, end: float | None = None) -
     scale = dot / ref_energy
     target = sum((scale * ref[i]) ** 2 for i in range(lo, hi))
     error = sum((est[i] - scale * ref[i]) ** 2 for i in range(lo, hi))
-    return 10 * math.log10(target / error)
+    return float("inf") if error == 0 else 10 * math.log10(target / error)  # identical: infinitely clean
 
 
 def alignment_report(tools, reference, test) -> str:

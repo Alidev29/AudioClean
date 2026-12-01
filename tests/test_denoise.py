@@ -29,4 +29,4 @@ def test_fake_deep_filter_matches_real_output_shape(fake_tools, tmp_path):
     out = subprocess.run([fake_tools.ffprobe, "-v", "error", "-of", "csv=p=0",
                           "-show_entries", "stream=duration_ts,codec_name", tmp_path / "out" / "p.wav"],
                          capture_output=True, text=True, check=True).stdout.strip()
-    assert out == "pcm_s16le,48000"
+    assert out == "pcm_s16le,46560"  # 48000 samples: last partial hop dropped, then -D cuts 1440

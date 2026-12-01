@@ -55,16 +55,23 @@ def extract_command(tools: Tools, src: Path, info: MediaInfo, chunk: Chunk, out_
     ]
 
 
-def join_command(tools: Tools, parts: list[Path], overlap: float, out_wav: Path) -> list:
+def join_command(tools: Tools, parts: list[Path], lengths: list[float], overlap: float, out_wav: Path) -> list:
+    """Join cleaned parts with a crossfade over the overlap.
+
+    deep-filter returns each part a little short (it cuts its own delay from the start, so the end
+    comes up ~30 ms short): each part is first padded back to the length that went in, otherwise
+    every join would pull the rest of the audio earlier.
+    """
     cmd: list = [tools.ffmpeg, "-v", "error", "-nostdin", "-y"]
     for part in parts:
         cmd += ["-i", part]
-    if len(parts) > 1:
-        # [0][1]acrossfade[j1]; [j1][2]acrossfade[j2]; ... tri curves keep the level steady
-        steps, last = [], "[0:a]"
-        for i in range(1, len(parts)):
-            label = f"[j{i}]"
-            steps.append(f"{last}[{i}:a]acrossfade=d={_num(overlap)}:c1=tri:c2=tri{label}")
-            last = label
-        cmd += ["-filter_complex", ";".join(steps), "-map", last]
-    return cmd + ["-c:a", "pcm_f32le", out_wav]
+    steps = []
+    for i, length in enumerate(lengths):
+        d = _num(length)
+        steps.append(f"[{i}:a]apad=whole_dur={d},atrim=end={d}[p{i}]")
+    # [p0][p1]acrossfade[j1]; [j1][p2]acrossfade[j2]; ... tri curves keep the level steady
+    last = "[p0]"
+    for i in range(1, len(parts)):
+        steps.append(f"{last}[p{i}]acrossfade=d={_num(overlap)}:c1=tri:c2=tri[j{i}]")
+        last = f"[j{i}]"
+    return cmd + ["-filter_complex", ";".join(steps), "-map", last, "-c:a", "pcm_f32le", out_wav]
