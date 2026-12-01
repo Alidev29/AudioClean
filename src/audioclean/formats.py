@@ -43,11 +43,13 @@ def output_format(src_ext: str, src_audio_codec: str) -> OutputFormat:
     return OutputFormat(".m4a", AAC + FASTSTART, False)
 
 
-def output_path_for(src: Path, out_ext: str) -> Path:
-    """<stem>_clean<ext> next to src; <stem>_clean (2)<ext>, (3)... if taken. Never an existing file."""
-    candidate = src.with_name(f"{src.stem}_clean{out_ext}")
+def output_path_for(src: Path, out_ext: str, tag: str) -> Path:
+    """<stem>_clean_<tag><ext> next to src (tag = the level, e.g. خفيف); "(2)", "(3)"... if taken.
+    Never an existing file."""
+    base = f"{src.stem}_clean_{tag}"
+    candidate = src.with_name(f"{base}{out_ext}")
     n = 2
     while candidate.exists():
-        candidate = src.with_name(f"{src.stem}_clean ({n}){out_ext}")
+        candidate = src.with_name(f"{base} ({n}){out_ext}")
         n += 1
     return candidate

@@ -80,7 +80,7 @@ jobs:
           Write-Host "exit=$($p.ExitCode) seconds=$([math]::Round($t.TotalSeconds,1))"
           if ($p.ExitCode -ne 0) { throw "cleaning failed" }
           if (Select-String -Path $log -Pattern 'toast failed' -Quiet) { throw "toasts broken" }
-          $out = Join-Path $dir.FullName 'مقابلة 1_clean.mp4'
+          $out = Join-Path $dir.FullName 'مقابلة 1_clean_عادي.mp4'
           if (-not (Test-Path $out)) { throw "no output" }
           $h1 = & $ff -v error -i $src -map 0:v -c copy -f streamhash -
           $h2 = & $ff -v error -i $out -map 0:v -c copy -f streamhash -

@@ -39,7 +39,8 @@
 | **خفيف** | يخفف الضجيج ويترك شيئًا من جو المكان حتى يبقى الصوت طبيعيًا (مقابلات، مكيف هادئ) |
 | **قوي — ريح وزحمة** | للمقاطع المزعجة جدًا: ريح قوية أو زحمة ناس |
 
-- يظهر الملف الجديد بجانب الأصلي باسم **`الاسم_clean`**. الملف الأصلي لا يتغير أبدًا.
+- يظهر الملف الجديد بجانب الأصلي واسمه فيه المستوى، مثل **`الاسم_clean_خفيف`**. الملف الأصلي لا يتغير أبدًا.
+- **مقارنة (تجربة):** يطلع 5 نسخ من نفس الملف (`_clean_1` الأخف إلى `_clean_5` الأقوى) حتى تختار الأنسب بأذنك.
 - **الفيديو:** الصورة تبقى كما هي بالضبط (بدون إعادة ضغط)، والصوت فقط يتغير، ويبقى متزامنًا مع الصورة.
 - **رفع الصوت:** يُضبط على مستوى قياسي (−16 LUFS، مثل البودكاست ومنصات التواصل)، بحد أقصى +12 ديسيبل،
   ومع سقف يمنع التشويش. المقطع العالي أصلًا لا يُخفض.
@@ -79,7 +80,7 @@ Fully offline: nothing is uploaded.
   unzip, double-click `AudioClean.cmd`. It installs to `%LOCALAPPDATA%\Programs\AudioClean`
   (no admin rights) and replaces an older version automatically.
 - **Levels:** normal (full removal), light (keeps a little room tone), strong (adds a post-filter for wind and crowds).
-- **Output:** `<name>_clean.<ext>` next to the original. Video pictures are copied untouched; audio stays in sync.
+- **Output:** `<name>_clean_<level>.<ext>` next to the original (a temporary "compare" item writes `_clean_1` … `_clean_5`). Video pictures are copied untouched; audio stays in sync.
   Loudness is raised to −16 LUFS (raise only, at most +12 dB, peaks under −1.5 dB).
 - **How it works:** [DeepFilterNet 3](https://github.com/Rikorose/DeepFilterNet) (`deep-filter`) does the
   denoising; ffmpeg decodes, splits long files into 10-minute parts, joins them with a crossfade, measures

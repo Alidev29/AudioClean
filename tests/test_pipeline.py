@@ -36,7 +36,7 @@ def test_cleans_mp3_next_to_original(fake_tools, tmp_path):
     src = make(fake_tools, tmp_path / "x.mp3", "-f", "lavfi", "-i", "sine=440:d=3", "-ar", "44100")
     before = src.read_bytes()
     out = clean_file(src, Level.NORMAL, fake_tools, tmp_path / "work")
-    assert out == tmp_path / "x_clean.mp3"
+    assert out == tmp_path / "x_clean_عادي.mp3"
     assert wav_duration(fake_tools, out) == pytest.approx(wav_duration(fake_tools, src), abs=0.05)
     assert src.read_bytes() == before
     assert probe(fake_tools, out).sample_rate == 44100
@@ -48,7 +48,7 @@ def test_arabic_name_with_spaces(fake_tools, tmp_path):
     folder.mkdir()
     src = video(fake_tools, folder / "مقابلة 1.mp4")
     out = clean_file(src, Level.NORMAL, fake_tools, tmp_path / "work")
-    assert out == folder / "مقابلة 1_clean.mp4" and out.exists()
+    assert out == folder / "مقابلة 1_clean_عادي.mp4" and out.exists()
     assert streamhash(fake_tools, src) == streamhash(fake_tools, out)
 
 
@@ -115,6 +115,20 @@ def test_parts_join_without_shifting_the_audio(fake_tools, tmp_path, monkeypatch
     monkeypatch.setattr(pipeline, "CHUNK_SECONDS", 10.0)
     parts = clean_file(src, Level.NORMAL, fake_tools, tmp_path / "w2")
     assert score(fake_tools, whole, parts, 20, 24) > 30  # after the second join: same samples, same time
+
+
+def test_level_name_in_output(fake_tools, tmp_path):
+    src = make(fake_tools, tmp_path / "x.mp3", "-f", "lavfi", "-i", "sine=440:d=1")
+    assert clean_file(src, Level.STRONG, fake_tools, tmp_path / "w").name == "x_clean_قوي.mp3"
+
+
+def test_compare_variant_uses_its_own_settings_and_name(fake_tools, tmp_path, monkeypatch):
+    log = tmp_path / "df-args.txt"
+    monkeypatch.setenv("FAKE_DF_LOG", str(log))
+    src = make(fake_tools, tmp_path / "x.mp3", "-f", "lavfi", "-i", "sine=440:d=1")
+    out = clean_file(src, Level.COMPARE, fake_tools, tmp_path / "w", variant=("3", ["-a", "30"]))
+    assert out.name == "x_clean_3.mp3"
+    assert log.read_text().split() == ["-D", "-a", "30", "-o"]
 
 
 def test_arabic_reasons():
@@ -317,7 +331,7 @@ def test_partial_file_is_reserved_before_cleaning(fake_tools, tmp_path, monkeypa
 
     monkeypatch.setattr(pipeline, "run", spy)
     clean_file(src, Level.NORMAL, fake_tools, tmp_path / "work")
-    assert "~x_clean.partial.wav" in seen[0]
+    assert "~x_clean_عادي.partial.wav" in seen[0]
 
 
 def test_rename_retries_while_the_file_is_held(fake_tools, tmp_path, monkeypatch):

@@ -37,6 +37,8 @@ def main(argv):
     if os.environ.get("FAKE_DF_FAIL") == "1":
         sys.stderr.write("thread 'main' panicked\n")
         return 7
+    if os.environ.get("FAKE_DF_LOG"):  # lets tests check which options were passed
+        Path(os.environ["FAKE_DF_LOG"]).write_text(" ".join(argv[:argv.index("-o") + 1]))
     out_dir = Path(argv[argv.index("-o") + 1])
     src = Path(argv[-1])
     out_dir.mkdir(parents=True, exist_ok=True)

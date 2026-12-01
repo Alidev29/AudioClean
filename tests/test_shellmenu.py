@@ -32,6 +32,13 @@ def test_submenu_items_in_order():
     assert _values(entries, base, "Icon") == [r"C:\P\python\pythonw.exe,0"]
 
 
+def test_compare_item_is_last():
+    key = BASE.format(ext=".mp3") + r"\shell\4compare\command"
+    assert _values(menu_entries(LAUNCHER), key) == [
+        r'"C:\P\python\pythonw.exe" "C:\P\app\run.py" --level compare "%1"'
+    ]
+
+
 def test_menu_covers_every_extension():
     keys = [e.key for e in menu_entries(LAUNCHER) if e.name == "MUIVerb" and e.value == MENU_TITLE]
     assert sorted(keys) == sorted(BASE.format(ext=ext) for ext in SUPPORTED_EXTS)

@@ -41,12 +41,13 @@ def test_mov_mkv_3gp_m4v_are_video():
 def test_output_name_never_overwrites(tmp_path):
     src = tmp_path / "مقابلة 1.mp4"
     src.write_bytes(b"x")
-    assert output_path_for(src, ".mp4").name == "مقابلة 1_clean.mp4"
-    (tmp_path / "مقابلة 1_clean.mp4").write_bytes(b"x")
-    assert output_path_for(src, ".mp4").name == "مقابلة 1_clean (2).mp4"
-    (tmp_path / "مقابلة 1_clean (2).mp4").write_bytes(b"x")
-    assert output_path_for(src, ".mp4").name == "مقابلة 1_clean (3).mp4"
+    assert output_path_for(src, ".mp4", "خفيف").name == "مقابلة 1_clean_خفيف.mp4"
+    (tmp_path / "مقابلة 1_clean_خفيف.mp4").write_bytes(b"x")
+    assert output_path_for(src, ".mp4", "خفيف").name == "مقابلة 1_clean_خفيف (2).mp4"
+    (tmp_path / "مقابلة 1_clean_خفيف (2).mp4").write_bytes(b"x")
+    assert output_path_for(src, ".mp4", "خفيف").name == "مقابلة 1_clean_خفيف (3).mp4"
+    assert output_path_for(src, ".mp4", "قوي").name == "مقابلة 1_clean_قوي.mp4"  # other levels unaffected
 
 
 def test_output_ext_may_differ(tmp_path):
-    assert output_path_for(tmp_path / "a.wma", ".m4a").name == "a_clean.m4a"
+    assert output_path_for(tmp_path / "a.wma", ".m4a", "عادي").name == "a_clean_عادي.m4a"

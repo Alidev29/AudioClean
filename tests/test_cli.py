@@ -54,9 +54,9 @@ def test_cli_processes_with_fake_tools(env, fake_tools, monkeypatch):
     src = tmp / "تسجيل.mp3"
     subprocess.run([fake_tools.ffmpeg, "-v", "error", "-f", "lavfi", "-i", "sine=440:d=2", src], check=True)
     assert cli.main(["--level", "light", str(src)]) == 0
-    assert (tmp / "تسجيل_clean.mp3").exists()
+    assert (tmp / "تسجيل_clean_خفيف.mp3").exists()
     assert toasts[0] == ("جارٍ التنظيف…", "progress")
-    assert toasts[-1] == ("تم: تسجيل_clean.mp3", None)
+    assert toasts[-1] == ("تم: تسجيل_clean_خفيف.mp3", None)
     assert not list((tmp / "home" / "tmp").glob("*"))  # temp files removed
 
 
@@ -106,4 +106,17 @@ def test_worker_clears_temp_left_by_a_killed_job(env, fake_tools, monkeypatch):
     cli.main([str(src)])
     assert not (home / "tmp" / "deadbeef").exists()
     assert not (tmp / "~old_clean.partial.mp4").exists()
-    assert (tmp / "new_clean.wav").exists()
+    assert (tmp / "new_clean_عادي.wav").exists()
+
+
+@pytest.mark.ffmpeg
+def test_compare_writes_five_versions(env, fake_tools, monkeypatch):
+    tmp, toasts = env
+    monkeypatch.setenv("AUDIOCLEAN_TOOLS", str(_tools_dir(tmp, fake_tools)))
+    monkeypatch.delenv("AUDIOCLEAN_DEEP_FILTER", raising=False)
+    src = tmp / "مطر.mp3"
+    subprocess.run([fake_tools.ffmpeg, "-v", "error", "-f", "lavfi", "-i", "sine=440:d=1", src], check=True)
+    assert cli.main(["--level", "compare", str(src)]) == 0
+    assert sorted(p.name for p in tmp.glob("مطر_clean_*")) == [f"مطر_clean_{i}.mp3" for i in range(1, 6)]
+    progress = [m for m, t in toasts if t == "progress"]
+    assert "مقارنة: نسخة 5 من 5" in progress
