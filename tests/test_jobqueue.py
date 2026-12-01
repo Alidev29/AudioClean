@@ -87,7 +87,7 @@ def test_many_processes_one_worker_at_a_time(tmp_path):
 def test_summary_text():
     title, msg = summary(WorkerReport(True, ["a_clean.mp3"] * 2, [("x/b.mp4", "e")]))
     assert title == "تنقية الصوت"
-    assert msg == "تم تنظيف 2 ملف\nتعذّرت معالجة 1: b.mp4"
+    assert msg == "تم تنظيف 2 ملف\nتعذّرت معالجة 1: b.mp4 (e)"
 
 
 def test_summary_counts_files():

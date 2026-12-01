@@ -41,5 +41,7 @@ def summary(report: WorkerReport) -> tuple[str, str]:
     if report.failed:
         names = [_name(p) for p, _ in report.failed]
         shown = "، ".join(names[:3]) + ("…" if len(names) > 3 else "")
+        if len(report.failed) == 1:
+            shown += f" ({report.failed[0][1]})"  # one failure: say why
         lines.append(f"تعذّرت معالجة {len(report.failed)}: {shown}")
     return TITLE, "\n".join(lines)
