@@ -11,7 +11,7 @@ from audioclean.levels import Level
 from audioclean.pipeline import arabic_reason, clean_file
 from audioclean.probe import NoAudio, probe
 from audioclean.tools import ToolFailed, ToolMissing, Tools
-from tests.audio import peak_db, si_snr, wav_duration
+from tests.audio import alignment_report, peak_db, si_snr, wav_duration
 
 pytestmark = pytest.mark.ffmpeg
 
@@ -152,6 +152,8 @@ def noisy_speech(tools, speech, out):
 def improvement(tools, speech, noisy, out) -> float:
     gain = si_snr(tools, speech, out) - si_snr(tools, speech, noisy)
     print(f"SI-SNR in={si_snr(tools, speech, noisy):.1f} dB out={si_snr(tools, speech, out):.1f} dB gain={gain:.1f}")
+    print("noisy:", alignment_report(tools, speech, noisy))
+    print("out:  ", alignment_report(tools, speech, out))
     return gain
 
 

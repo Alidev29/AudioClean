@@ -52,3 +52,22 @@ def si_snr(tools, reference, test) -> float:
     target = sum((scale * ref[i]) ** 2 for i in range(n))
     error = sum((est[i] - scale * ref[i]) ** 2 for i in range(n))
     return 10 * math.log10(target / error)
+
+
+def alignment_report(tools, reference, test) -> str:
+    """Diagnostics for a failing SI-SNR check: levels and the best time offset (needs numpy)."""
+    try:
+        import numpy as np
+    except ImportError:
+        return "(install numpy for alignment diagnostics)"
+    ref = np.frombuffer(samples(tools, reference).tobytes(), np.float32)
+    est = np.frombuffer(samples(tools, test).tobytes(), np.float32)
+    n = min(len(ref), len(est))
+    ref, est = ref[:n], est[:n]
+    size = 1 << int(np.ceil(np.log2(2 * n)))
+    corr = np.fft.irfft(np.fft.rfft(est, size) * np.conj(np.fft.rfft(ref, size)), size)
+    lag = int(np.argmax(np.abs(corr)))
+    lag = lag - size if lag > size // 2 else lag
+    peak = corr[lag] / (np.linalg.norm(ref) * np.linalg.norm(est) + 1e-12)
+    rms = lambda x: 20 * np.log10(np.sqrt(np.mean(x ** 2)) + 1e-12)  # noqa: E731
+    return f"rms ref={rms(ref):.1f} dB est={rms(est):.1f} dB, best lag={lag} samples, normalized corr={peak:.3f}"
