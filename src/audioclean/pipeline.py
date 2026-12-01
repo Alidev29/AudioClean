@@ -1,0 +1,69 @@
+"""Clean one file: probe → cut into parts → deep-filter each → join → measure → encode."""
+
+import errno
+import os
+import shutil
+from collections.abc import Callable
+from pathlib import Path
+
+from audioclean.chunks import extract_command, join_command, plan_chunks
+from audioclean.denoise import denoise_command
+from audioclean.encode import encode_command
+from audioclean.formats import output_format, output_path_for
+from audioclean.levels import CHUNK_SECONDS, OVERLAP_SECONDS, Level
+from audioclean.loudness import gain_db, measure_command, parse_measured
+from audioclean.probe import NoAudio, probe
+from audioclean.tools import ToolFailed, ToolMissing, Tools, run
+
+
+def clean_file(src: Path, level: Level, tools: Tools, work_dir: Path,
+               on_part: Callable[[int, int], None] = lambda i, n: None) -> Path:
+    """Write the cleaned copy next to src and return its path. The original is never touched."""
+    info = probe(tools, src)  # raises NoAudio when there is nothing to clean
+    fmt = output_format(src.suffix, info.audio_codec)
+    partial = None
+    try:
+        work_dir.mkdir(parents=True, exist_ok=True)
+        cleaned_dir = work_dir / "cleaned"
+        chunks = plan_chunks(info.duration, CHUNK_SECONDS, OVERLAP_SECONDS)
+        cleaned = []
+        for i, chunk in enumerate(chunks, start=1):
+            on_part(i, len(chunks))
+            part = work_dir / f"part{i:03d}.wav"
+            run(extract_command(tools, src, info, chunk, part))
+            run(denoise_command(tools, part, cleaned_dir, level))
+            part.unlink()  # keep temp space to about one part
+            cleaned.append(cleaned_dir / part.name)
+        joined = work_dir / "joined.wav"
+        run(join_command(tools, cleaned, OVERLAP_SECONDS, joined))
+        gain = gain_db(parse_measured(run(measure_command(tools, joined))))
+
+        out = output_path_for(src, fmt.ext)
+        # written under a temporary name first, so a failure never leaves a half-written "_clean" file
+        partial = out.with_name(f"~{out.stem}.partial{out.suffix}")
+        run(encode_command(tools, src, info, joined, gain, fmt, partial))
+        os.replace(partial, out)
+        partial = None
+        return out
+    finally:
+        if partial is not None:
+            partial.unlink(missing_ok=True)
+        shutil.rmtree(work_dir, ignore_errors=True)
+
+
+NO_SPACE = ("No space left", "There is not enough space")
+
+
+def arabic_reason(exc: BaseException) -> str:
+    """Short Arabic text for the toast."""
+    if isinstance(exc, NoAudio):
+        return "لا يوجد صوت في الملف"
+    if isinstance(exc, ToolMissing):
+        return "البرنامج غير مكتمل، أعد التثبيت"
+    if isinstance(exc, ToolFailed) and any(s in exc.tail for s in NO_SPACE):
+        return "المساحة على القرص لا تكفي"
+    if isinstance(exc, OSError) and exc.errno == errno.ENOSPC:
+        return "المساحة على القرص لا تكفي"
+    if isinstance(exc, ToolFailed):
+        return f"تعذّرت المعالجة ({exc.tool})"
+    return "خطأ غير متوقع"
