@@ -1,4 +1,5 @@
-"""Clean one file: probe → cut into parts → deep-filter each → join → measure → encode."""
+"""Clean one file: probe → cut into parts → deep-filter each → give noise back per band → join →
+measure → encode."""
 
 import errno
 import shutil
@@ -49,7 +50,7 @@ def clean_file(src: Path, level: Level, tools: Tools, work_dir: Path,
             # give part of the removed noise back, gently above 4 kHz (where "س" is)
             mixed = work_dir / f"mixed{i:03d}.wav"
             run(mix_command(tools, part, cleaned_dir / part.name, lengths[-1], level, mixed))
-            part.unlink()  # keep temp space to about one part
+            part.unlink()  # the extracted part is no longer needed (mixed parts wait for the join)
             (cleaned_dir / part.name).unlink()
             cleaned.append(mixed)
         # exact length: the output gets exactly as much audio as was read (overlaps counted once)

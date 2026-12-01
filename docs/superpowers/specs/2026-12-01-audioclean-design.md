@@ -201,6 +201,6 @@ The voice in `full` passes untouched; only the added-back noise is filtered.
 |---|---|---|---|---|
 | عادي (default) | `-a 100` | full removal | 18 dB | mix ج (best: no whistle, no noise) |
 | خفيف | `-a 100` | 30 dB | 6 dB | mix ب (most natural) |
-| قوي — ريح وزحمة | `-a 100 --pf` | full removal + post-filter | 18 dB | not heard yet |
+| قوي — ريح وزحمة | `-a 100 --pf` | full removal (post-filtered) | 18 dB of what the post-filtered pass removed | not heard yet |
 
 Output names carry the level (`<name>_clean_<level>.<ext>`). The temporary "مقارنة" item is removed.

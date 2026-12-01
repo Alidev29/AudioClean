@@ -38,8 +38,10 @@ def test_parse_measured():
     assert parse_measured(SAMPLE.replace("-27.31", "-inf")) == float("-inf")
 
 
-def test_filter_has_limiter_only_when_boosting():
-    assert "alimiter" not in audio_filter(0.0, 10, 48000)
+def test_limiter_always_guards_peaks():
+    """Even with no boost: giving noise back per band can push a loud file's peaks over the top."""
+    f = audio_filter(0.0, 10, 48000)
+    assert "volume" not in f and "alimiter=limit=0.8414" in f and "latency=1" in f
     f = audio_filter(5.0, 10, 48000)
     assert "volume=5.00dB" in f and "limit=0.8414" in f
 

@@ -21,8 +21,8 @@ def mix_command(tools: Tools, noisy: Path, cleaned: Path, length: float, level: 
         # deep-filter returns the part a little short: pad it back so both line up sample for sample
         f"[1:a]apad=whole_dur={d},atrim=end={d},asplit=2[c][c2]",
         "[0:a]atrim=end=" + d + "[n]",
-        # removed = noisy - cleaned: the noise deep-filter took out (amix ignores negative weights,
-        # so the cleaned copy is flipped in polarity first)
+        # removed = noisy - cleaned: the noise deep-filter took out (amix treats a negative weight
+        # as positive, so the cleaned copy is flipped in polarity first)
         "[c2]aeval='-val(ch)':c=same[minus_c]",
         "[n][minus_c]amix=inputs=2:normalize=0[removed]",
         f"[removed]acrossover=split={CROSSOVER_HZ}[rlow][rhigh]",

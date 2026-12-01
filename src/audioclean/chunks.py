@@ -58,9 +58,8 @@ def extract_command(tools: Tools, src: Path, info: MediaInfo, chunk: Chunk, out_
 def join_command(tools: Tools, parts: list[Path], lengths: list[float], overlap: float, out_wav: Path) -> list:
     """Join cleaned parts with a crossfade over the overlap.
 
-    deep-filter returns each part a little short (it cuts its own delay from the start, so the end
-    comes up ~30 ms short): each part is first padded back to the length that went in, otherwise
-    every join would pull the rest of the audio earlier.
+    Each part is first padded/trimmed to the exact length that went in: a part that came back even
+    a little short would make every join pull the rest of the audio earlier.
     """
     cmd: list = [tools.ffmpeg, "-v", "error", "-nostdin", "-y"]
     for part in parts:
