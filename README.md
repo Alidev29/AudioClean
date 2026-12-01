@@ -4,14 +4,17 @@
 (مكيف، مروحة، ريح، زحمة ناس)، وصوتها أوضح وأعلى قليلًا.
 بدون موقع، بدون اشتراك، وبدون رفع ملفاتك لأي مكان: كل المعالجة على جهازك.
 
-[English summary below](#english)
+**[⬇ تحميل AudioClean.zip](https://github.com/Alidev29/AudioClean/releases/latest/download/AudioClean-portable.zip)**
+(ويندوز 10 / 11، 64-بت · حوالي 95 ميجا · كل شيء مرفق، ما يحتاج إنترنت بعد التحميل)
+
+[English summary below](#english) · **[⬇ Download AudioClean.zip](https://github.com/Alidev29/AudioClean/releases/latest/download/AudioClean-portable.zip)**
 
 ---
 
 ## التحميل
 
-حمّل **[AudioClean-portable.zip](https://github.com/Alidev29/AudioClean/releases/latest/download/AudioClean-portable.zip)**
-(حوالي 100 ميجا)، أو من صفحة **[الإصدارات (Releases)](../../releases/latest)**.
+اضغط **[⬇ تحميل AudioClean.zip](https://github.com/Alidev29/AudioClean/releases/latest/download/AudioClean-portable.zip)**
+فيتحمّل الملف مباشرة (دائمًا آخر إصدار). أو من صفحة **[الإصدارات (Releases)](../../releases/latest)**.
 
 > ⚠️ لا تحمّل "Source code"، فهذا كود البرنامج وليس البرنامج الجاهز.
 
@@ -75,7 +78,7 @@ AudioClean.cmd --uninstall
 (air conditioner, fan, wind, crowd) from audio and video files, then raises loudness a little.
 Fully offline: nothing is uploaded.
 
-- **Download:** [AudioClean-portable.zip](https://github.com/Alidev29/AudioClean/releases/latest/download/AudioClean-portable.zip),
+- **Download:** **[⬇ Download AudioClean.zip](https://github.com/Alidev29/AudioClean/releases/latest/download/AudioClean-portable.zip)** (Windows 10 / 11, 64-bit · about 95 MB · everything included),
   unzip, double-click `AudioClean.cmd`. It installs to `%LOCALAPPDATA%\Programs\AudioClean`
   (no admin rights) and replaces an older version automatically.
 - **Levels:** deep-filter runs once at full strength; part of the removed noise is then given back per band (gently above 4 kHz, so "s" sounds do not whistle). Normal: no noise given back below 4 kHz, 18 dB below the original above; light: 30 dB / 6 dB below the original; strong: like normal, with the post-filter on the deep-filter pass.
