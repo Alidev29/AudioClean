@@ -11,7 +11,7 @@ from audioclean.levels import Level
 from audioclean.pipeline import arabic_reason, clean_file
 from audioclean.probe import NoAudio, probe
 from audioclean.tools import ToolFailed, ToolMissing, Tools
-from tests.audio import peak_db, rms_db, wav_duration
+from tests.audio import peak_db, si_snr, wav_duration
 
 pytestmark = pytest.mark.ffmpeg
 
@@ -123,33 +123,52 @@ def real_tools(ffmpeg_tools):
     return Tools(ffmpeg_tools.ffmpeg, ffmpeg_tools.ffprobe, Path(path))
 
 
-def noisy_with_tones(tools, out):
-    """10 s: steady pink noise (-35 dBFS-ish) with 1 kHz tone bursts at 2-3 s and 6-7 s."""
-    return make(tools, out, "-f", "lavfi", "-i", "anoisesrc=c=pink:a=0.03:d=10:r=48000",
-                "-f", "lavfi", "-i", "sine=1000:d=10:r=48000",
-                "-filter_complex", "[1]volume=0.3,volume='between(t,2,3)+between(t,6,7)':eval=frame[t];[0][t]amix=2:normalize=0",
-                "-c:a", "pcm_s16le")
+SPEECH_URL = "https://raw.githubusercontent.com/Rikorose/DeepFilterNet/v0.5.6/assets/clean_freesound_33711.wav"
+SPEECH_SHA256 = "2d885e9f45c0f9381aee09a397ecd160aff1875ffb75ebe2217d21c3511b0d5d"
 
 
-def noise_drop(tools, src, out) -> float:
-    """How much quieter the noise got relative to the tone (dB), so the volume boost doesn't count."""
-    def tone_over_noise(path):
-        return rms_db(tools, path, 2.2, 2.8) - rms_db(tools, path, 4, 5)
-    return tone_over_noise(out) - tone_over_noise(src)
+@pytest.fixture(scope="session")
+def speech(tmp_path_factory):
+    """10.6 s of clean speech from DeepFilterNet's test assets (freesound 33711, CC BY-NC 3.0):
+    downloaded for testing only, never bundled."""
+    import hashlib
+    import urllib.request
+
+    path = tmp_path_factory.mktemp("speech") / "clean.wav"
+    try:
+        urllib.request.urlretrieve(SPEECH_URL, path)
+    except OSError as exc:
+        pytest.skip(f"speech sample not reachable: {exc}")
+    assert hashlib.sha256(path.read_bytes()).hexdigest() == SPEECH_SHA256
+    return path
+
+
+def noisy_speech(tools, speech, out):
+    """The speech plus steady pink noise (like an air conditioner), mixed sample-aligned."""
+    return make(tools, out, "-i", speech, "-f", "lavfi", "-i", "anoisesrc=c=pink:a=0.12:r=48000:d=10.6",
+                "-filter_complex", "[0][1]amix=2:duration=first:normalize=0", "-c:a", "pcm_s16le")
+
+
+def improvement(tools, speech, noisy, out) -> float:
+    gain = si_snr(tools, speech, out) - si_snr(tools, speech, noisy)
+    print(f"SI-SNR in={si_snr(tools, speech, noisy):.1f} dB out={si_snr(tools, speech, out):.1f} dB gain={gain:.1f}")
+    return gain
 
 
 @pytest.mark.deepfilter
-def test_real_noise_drops(real_tools, tmp_path):
-    src = noisy_with_tones(real_tools, tmp_path / "n.wav")
-    out = clean_file(src, Level.NORMAL, real_tools, tmp_path / "work")
-    assert noise_drop(real_tools, src, out) >= 10
+def test_real_noise_drops(real_tools, speech, tmp_path):
+    noisy = noisy_speech(real_tools, speech, tmp_path / "n.wav")
+    out = clean_file(noisy, Level.NORMAL, real_tools, tmp_path / "work")
+    assert improvement(real_tools, speech, noisy, out) >= 6
 
 
 @pytest.mark.deepfilter
-def test_real_light_keeps_some_noise(real_tools, tmp_path):
-    src = noisy_with_tones(real_tools, tmp_path / "n.wav")
-    out = clean_file(src, Level.LIGHT, real_tools, tmp_path / "work")
-    assert 10 <= noise_drop(real_tools, src, out) <= 22
+def test_real_light_removes_less(real_tools, speech, tmp_path):
+    noisy = noisy_speech(real_tools, speech, tmp_path / "n.wav")
+    normal = clean_file(noisy, Level.NORMAL, real_tools, tmp_path / "w1")
+    light = clean_file(noisy, Level.LIGHT, real_tools, tmp_path / "w2")
+    light_gain = improvement(real_tools, speech, noisy, light)
+    assert 2 <= light_gain <= improvement(real_tools, speech, noisy, normal)
 
 
 def peak_time(tools, path) -> float:
