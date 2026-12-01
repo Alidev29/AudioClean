@@ -12,7 +12,7 @@ from pathlib import Path
 
 from audioclean import notify, paths, pipeline, shellmenu
 from audioclean.formats import SUPPORTED_EXTS
-from audioclean.jobqueue import Job, WorkerReport, enqueue, run_worker
+from audioclean.jobqueue import STALE_REASON, Job, WorkerReport, enqueue, run_worker
 from audioclean.levels import Level
 from audioclean.paths import app_home, install_dir, log_path, package_root
 from audioclean.tools import find_tools
@@ -217,6 +217,13 @@ def _handle(job: Job) -> Path:
     return out
 
 
+def _on_worker_start() -> None:
+    # Only the worker holding the lock uses tmp/, so anything there was left by a killed job
+    # (an update closes a running copy, logoff, power loss): up to GBs of WAV files.
+    shutil.rmtree(app_home() / "tmp", ignore_errors=True)
+    notify.notify(notify.TITLE, "جارٍ التنظيف…", tag=PROGRESS_TAG)
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     _setup_logging()
@@ -253,9 +260,12 @@ def main(argv: list[str] | None = None) -> int:
     report = run_worker(
         home,
         _handle,
-        on_start=lambda: notify.notify(notify.TITLE, "جارٍ التنظيف…", tag=PROGRESS_TAG),
+        on_start=_on_worker_start,
         owned=owned,
     )
+    for path, reason in report.failed:
+        if reason == STALE_REASON:  # a job killed mid-way: remove its half-written output
+            pipeline.remove_partials(Path(path))
     if not report.ran:
         report = WorkerReport(ran=bool(rejected))
     report.failed = rejected + report.failed

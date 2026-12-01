@@ -256,3 +256,59 @@ def test_webm_without_duration_keeps_its_audio(fake_tools, tmp_path):
                         "pipe:1"], stdout=f, check=True)
     out = clean_file(src, Level.NORMAL, fake_tools, tmp_path / "work")
     assert audio_length(fake_tools, out) == pytest.approx(5, abs=0.1)
+
+
+# --- saving next to the original (found in review) ---
+
+def test_cannot_write_fails_before_the_long_work(fake_tools, tmp_path, monkeypatch):
+    src = make(fake_tools, tmp_path / "x.wav", "-f", "lavfi", "-i", "sine=440:d=2")
+
+    def read_only(path):
+        raise PermissionError(13, "Access is denied", str(path))
+
+    monkeypatch.setattr(pipeline, "_reserve", read_only)
+    with pytest.raises(pipeline.CannotWrite) as err:
+        clean_file(src, Level.NORMAL, fake_tools, tmp_path / "work")
+    assert arabic_reason(err.value) == "لا يمكن الحفظ في هذا المجلد"
+    assert not (tmp_path / "work").exists()  # nothing was cleaned first
+
+
+def test_partial_file_is_reserved_before_cleaning(fake_tools, tmp_path, monkeypatch):
+    src = make(fake_tools, tmp_path / "x.wav", "-f", "lavfi", "-i", "sine=440:d=2")
+    seen = []
+    real_run = pipeline.run
+
+    def spy(cmd):
+        if cmd[0] == fake_tools.deep_filter:
+            seen.append(sorted(p.name for p in tmp_path.iterdir()))
+        return real_run(cmd)
+
+    monkeypatch.setattr(pipeline, "run", spy)
+    clean_file(src, Level.NORMAL, fake_tools, tmp_path / "work")
+    assert "~x_clean.partial.wav" in seen[0]
+
+
+def test_rename_retries_while_the_file_is_held(fake_tools, tmp_path, monkeypatch):
+    """OneDrive or antivirus often holds a fresh file for a moment."""
+    src = make(fake_tools, tmp_path / "x.wav", "-f", "lavfi", "-i", "sine=440:d=2")
+    real_replace, calls = os.replace, []
+
+    def busy_once(a, b):
+        calls.append(a)
+        if len(calls) == 1:
+            raise PermissionError(32, "being used by another process")
+        real_replace(a, b)
+
+    monkeypatch.setattr(os, "replace", busy_once)
+    monkeypatch.setattr("audioclean.jobqueue.RETRY_DELAY", 0)
+    out = clean_file(src, Level.NORMAL, fake_tools, tmp_path / "work")
+    assert out.exists() and len(calls) == 2
+
+
+def test_remove_partials_after_an_interrupted_job(tmp_path):
+    src = tmp_path / "x.mp4"
+    src.write_bytes(b"v")
+    for name in ("~x_clean.partial.mp4", "~x_clean (2).partial.mp4", "x_clean.mp4", "~y_clean.partial.mp4"):
+        (tmp_path / name).write_bytes(b"p")
+    pipeline.remove_partials(src)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["x.mp4", "x_clean.mp4", "~y_clean.partial.mp4"]

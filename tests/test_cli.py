@@ -83,3 +83,27 @@ def test_failure_reason_is_arabic(env, fake_tools, monkeypatch):
                     src], check=True)
     assert cli.main([str(src)]) == 1
     assert ("تعذّرت معالجة 1: silent.mp4 (لا يوجد صوت في الملف)", None) in toasts
+
+
+@pytest.mark.ffmpeg
+def test_worker_clears_temp_left_by_a_killed_job(env, fake_tools, monkeypatch):
+    """A job killed mid-way (update, logoff, power loss) leaves GBs of temp files and a partial output."""
+    import json
+
+    tmp, toasts = env
+    monkeypatch.setenv("AUDIOCLEAN_TOOLS", str(_tools_dir(tmp, fake_tools)))
+    monkeypatch.delenv("AUDIOCLEAN_DEEP_FILTER", raising=False)
+    home = tmp / "home"
+    (home / "tmp" / "deadbeef").mkdir(parents=True)
+    (home / "tmp" / "deadbeef" / "joined.wav").write_bytes(b"x" * 1000)
+    killed = tmp / "old.mp4"
+    killed.write_bytes(b"v")
+    (tmp / "~old_clean.partial.mp4").write_bytes(b"half")
+    (home / "processing").mkdir()
+    (home / "processing" / "1-1-0.json").write_text(json.dumps({"path": str(killed), "level": "normal"}))
+    src = tmp / "new.wav"
+    subprocess.run([fake_tools.ffmpeg, "-v", "error", "-f", "lavfi", "-i", "sine=440:d=1", src], check=True)
+    cli.main([str(src)])
+    assert not (home / "tmp" / "deadbeef").exists()
+    assert not (tmp / "~old_clean.partial.mp4").exists()
+    assert (tmp / "new_clean.wav").exists()

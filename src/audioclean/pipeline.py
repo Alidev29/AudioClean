@@ -1,7 +1,6 @@
 """Clean one file: probe → cut into parts → deep-filter each → join → measure → encode."""
 
 import errno
-import os
 import shutil
 from collections.abc import Callable
 from dataclasses import replace
@@ -11,6 +10,7 @@ from audioclean.chunks import extract_command, join_command, plan_chunks
 from audioclean.denoise import denoise_command
 from audioclean.encode import encode_command
 from audioclean.formats import output_format, output_path_for
+from audioclean.jobqueue import _replace
 from audioclean.levels import CHUNK_SECONDS, OVERLAP_SECONDS, Level
 from audioclean.loudness import gain_db, measure_command, parse_measured
 from audioclean.probe import NoAudio, measure_audio_length, probe, wav_seconds
@@ -24,8 +24,16 @@ def clean_file(src: Path, level: Level, tools: Tools, work_dir: Path,
     # the real audio length, not the container's guess (used for the parts and the final length)
     info = replace(info, duration=measure_audio_length(tools, src, info.audio_stream))
     fmt = output_format(src.suffix, info.audio_codec)
-    partial = None
+    # written under a temporary name first, so a failure never leaves a half-written "_clean" file
+    first_choice = output_path_for(src, fmt.ext)
+    partial = first_choice.with_name(f"~{first_choice.stem}.partial{first_choice.suffix}")
     try:
+        try:
+            _reserve(partial)  # fail now, not after minutes of work, if the folder can't be written
+        except OSError as exc:
+            if exc.errno == errno.ENOSPC:
+                raise
+            raise CannotWrite() from exc
         work_dir.mkdir(parents=True, exist_ok=True)
         cleaned_dir = work_dir / "cleaned"
         chunks = plan_chunks(info.duration, CHUNK_SECONDS, OVERLAP_SECONDS)
@@ -43,17 +51,30 @@ def clean_file(src: Path, level: Level, tools: Tools, work_dir: Path,
         run(join_command(tools, cleaned, OVERLAP_SECONDS, joined))
         gain = gain_db(parse_measured(run(measure_command(tools, joined))))
 
-        out = output_path_for(src, fmt.ext)
-        # written under a temporary name first, so a failure never leaves a half-written "_clean" file
-        partial = out.with_name(f"~{out.stem}.partial{out.suffix}")
         run(encode_command(tools, src, info, joined, gain, fmt, partial))
-        os.replace(partial, out)
+        out = output_path_for(src, fmt.ext)  # checked again: never replace a file made meanwhile
+        _replace(partial, out)  # retries while OneDrive/antivirus holds the fresh file
         partial = None
         return out
     finally:
         if partial is not None:
             partial.unlink(missing_ok=True)
         shutil.rmtree(work_dir, ignore_errors=True)
+
+
+class CannotWrite(Exception):
+    """The folder next to the original can't be written (read-only, or blocked by Windows security)."""
+
+
+def _reserve(path: Path) -> None:
+    open(path, "wb").close()
+
+
+def remove_partials(src: Path) -> None:
+    """Delete half-written outputs of src left by a job that was killed (update, logoff, power loss)."""
+    for f in src.parent.iterdir():
+        if f.name.startswith(f"~{src.stem}_clean") and ".partial" in f.name:
+            f.unlink(missing_ok=True)
 
 
 NO_SPACE = ("No space left", "There is not enough space")
@@ -63,6 +84,8 @@ def arabic_reason(exc: BaseException) -> str:
     """Short Arabic text for the toast."""
     if isinstance(exc, NoAudio):
         return "لا يوجد صوت في الملف"
+    if isinstance(exc, CannotWrite):
+        return "لا يمكن الحفظ في هذا المجلد"
     if isinstance(exc, ToolMissing):
         return "البرنامج غير مكتمل، أعد التثبيت"
     if isinstance(exc, ToolFailed) and any(s in exc.tail for s in NO_SPACE):
