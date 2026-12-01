@@ -65,3 +65,17 @@ def test_quiet_file_lands_on_target(tmp_path, ffmpeg_tools):
          "-af", audio_filter(gain_db(measured), 20.0, 48000), "-c:a", "pcm_f32le", out])
     assert _measure(ffmpeg_tools, out) == pytest.approx(-16.0, abs=1.0)
     assert peak_db(ffmpeg_tools, out) <= -1.3
+
+
+@pytest.mark.ffmpeg
+def test_boost_does_not_shift_audio_in_time(tmp_path, ffmpeg_tools):
+    """The limiter must not delay the sound (it would put the voice behind the picture)."""
+    from tests.audio import si_snr
+
+    src = tmp_path / "s.wav"
+    subprocess.run([ffmpeg_tools.ffmpeg, "-v", "error", "-f", "lavfi", "-i", "anoisesrc=c=white:a=0.05:d=3:r=48000",
+                    "-c:a", "pcm_f32le", src], check=True)
+    out = tmp_path / "o.wav"
+    run([ffmpeg_tools.ffmpeg, "-v", "error", "-y", "-i", src, "-af", audio_filter(6.0, 3.0, 48000),
+         "-c:a", "pcm_f32le", out])
+    assert si_snr(ffmpeg_tools, src, out) > 30  # same signal, same timing (only louder)

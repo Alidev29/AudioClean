@@ -37,7 +37,8 @@ def audio_filter(gain: float, duration: float, sample_rate: int) -> str:
     steps = []
     if gain > 0:
         ceiling = 10 ** (CEILING_DB / 20)  # -1.5 dB as a linear amplitude (0.8414)
-        steps.append(f"volume={gain:.2f}dB,alimiter=limit={ceiling:.4f}:level=disabled")
+        # latency=1: the limiter looks 5 ms ahead; without compensation the voice would lag the picture
+        steps.append(f"volume={gain:.2f}dB,alimiter=limit={ceiling:.4f}:level=disabled:latency=1")
     d = f"{duration:.6f}".rstrip("0").rstrip(".")
     steps.append(f"aresample={sample_rate},apad=whole_dur={d},atrim=end={d}")
     return ",".join(steps)

@@ -187,4 +187,4 @@ def test_real_sync_kept(real_tools, tmp_path):
     src = video(real_tools, tmp_path / "c.mp4", seconds=10,
                 audio="aevalsrc='0.9*between(t,5,5.002)+0.01*(random(0)-0.5)':d=10:s=48000")
     out = clean_file(src, Level.NORMAL, real_tools, tmp_path / "work")
-    assert peak_time(real_tools, out) == pytest.approx(peak_time(real_tools, src), abs=0.005)
+    assert peak_time(real_tools, out) == pytest.approx(peak_time(real_tools, src), abs=0.001)
